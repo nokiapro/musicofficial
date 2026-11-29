@@ -74,7 +74,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
     (isCurrentPlaylistActive && currentSong?.coverImage) ||
     playlistSongs[0]?.coverImage ||
     playlist.coverImage ||
-    'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png';
+    'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
 
   const formatSeconds = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -135,7 +135,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-contain"
                     onError={(e) => {
-                      e.currentTarget.src = 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png';
+                      e.currentTarget.src = 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
                     }}
                   />
                 </div>
@@ -296,7 +296,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-contain"
                             onError={(e) => {
-                              e.currentTarget.src = playlist.coverImage || 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png';
+                              e.currentTarget.src = playlist.coverImage || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
                             }}
                           />
                         </div>

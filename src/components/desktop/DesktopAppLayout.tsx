@@ -27,9 +27,6 @@ const DesktopProfileModal = lazy(() =>
 const CuratedAlbumsView = lazy(() =>
   import('../albums/CuratedAlbumsView').then((m) => ({ default: m.CuratedAlbumsView }))
 );
-const ChatBoxView = lazy(() =>
-  import('../chat/ChatBoxView').then((m) => ({ default: m.ChatBoxView }))
-);
 const ArtistBioPageView = lazy(() =>
   import('../artists/ArtistBioPageView').then((m) => ({ default: m.ArtistBioPageView }))
 );
@@ -68,9 +65,6 @@ export const DesktopAppLayout: React.FC = () => {
 
       case 'artists':
         return <ArtistBioPageView />;
-
-      case 'chat':
-        return <ChatBoxView />;
 
       case 'radio':
         return <CuratedAlbumsView />;

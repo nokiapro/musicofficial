@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ChatMessage, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
+import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
 import { auth } from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
 import { MusicService, mergeDailyCheckInStates } from '../services/musicService';
@@ -205,16 +205,6 @@ interface MusicContextType {
   playAlbumTrack: (track: AlbumSong, album: ExclusiveAlbum, shuffle?: boolean) => void;
   playCustomPool: (poolList: Song[], sourceName: string, shuffleMode?: boolean, startSong?: Song) => void;
 
-  // Community Chat Box
-  chatMessages: ChatMessage[];
-  sendChatMessage: (content: string, sharedSong?: ChatMessage['sharedSong']) => Promise<void>;
-  editChatMessage: (id: string, newContent: string) => Promise<void>;
-  deleteChatMessage: (id: string) => Promise<void>;
-  togglePinChatMessage: (id: string, isPinned: boolean) => Promise<void>;
-  banChatMember: (userId: string, userName: string, durationMinutes: number | null) => Promise<void>;
-  unbanChatMember: (userId: string) => Promise<void>;
-  bannedMembers: Record<string, { bannedUntil: number | null; bannedAt: number; userName: string }>;
-
   // Artist Biographies (Tiểu Sử Ca Sĩ)
   artistBios: ArtistBio[];
   selectedArtistName: string | null;
@@ -253,8 +243,8 @@ const EMPTY_CHECKIN_STATE: DailyCheckInState = {
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: '',
   siteSlogan: '',
-  logoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png',
-  faviconUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png',
+  logoUrl: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
+  faviconUrl: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
   defaultStartingBalance: 500000,
   defaultSongPrice: 20000,
   minListenDurationSeconds: 5,
@@ -368,7 +358,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isTopUpModalOpen, setIsTopUpModalOpen] = useState<boolean>(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
-  const [bannedMembers, setBannedMembers] = useState<Record<string, { bannedUntil: number | null; bannedAt: number; userName: string }>>({});
   const [songToBuy, setSongToBuy] = useState<Song | null>(null);
   const [selectedLrcSong, setSelectedLrcSong] = useState<Song | null>(null);
   const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number | null>(null);
@@ -499,9 +488,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setActiveDesktopTabState(tabHistory[newIdx]);
     }
   };
-
-  // Community Chat Messages
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
   const timerRef = useRef<number | null>(null);
   // Requirement 8: Nghe đủ 5 giây trở lên mới tính là 1 lượt nghe
@@ -2283,7 +2269,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         audioFormat: 'MP3',
         price: 20000,
         playCount: 1420,
-        coverImage: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png',
+        coverImage: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
         coverGradient: 'from-purple-600 via-pink-600 to-indigo-800',
         demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
         mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
@@ -2308,7 +2294,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         audioFormat: 'WAV',
         price: 35000,
         playCount: 2850,
-        coverImage: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png',
+        coverImage: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
         coverGradient: 'from-amber-500 via-red-600 to-purple-800',
         demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
         mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
@@ -2333,7 +2319,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         audioFormat: 'WAV',
         price: 50000,
         playCount: 3900,
-        coverImage: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png',
+        coverImage: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
         coverGradient: 'from-blue-600 via-cyan-600 to-indigo-900',
         demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
         mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
@@ -2580,7 +2566,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       id: `pl-${Date.now()}`,
       name: name.trim() || 'Playlist Mới',
       description: description?.trim() || '',
-      coverImage: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png',
+      coverImage: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
       songIds: [],
       userId: currentUser?.uid,
       createdAt: new Date().toISOString(),
@@ -3085,86 +3071,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [isAdmin, activeDesktopTab, activeMobileTab, currentUser?.uid]);
 
-  // Lazy-subscribe to Chat Box ONLY when user is logged in AND opens the Chat tab (avoids downloading large chat payloads on startup)
-  useEffect(() => {
-    const isChatOpen = Boolean(currentUser && (activeDesktopTab === 'chat' || activeMobileTab === 'chat'));
-    if (!isChatOpen) return;
-
-    const unsubChat = MusicService.subscribeToChatMessages((updatedMsgs) => {
-      setChatMessages(updatedMsgs || []);
-    });
-    MusicService.fetchBannedUsers().then((map) => {
-      if (map) setBannedMembers(map);
-    });
-
-    return () => {
-      unsubChat();
-    };
-  }, [currentUser?.uid, activeDesktopTab, activeMobileTab]);
-
-  // -------------------------------------------------------------
-  // Community Chat Box Methods (Requirement 9: Deduplicate to prevent double-message)
-  // -------------------------------------------------------------
-  const sendChatMessage = async (content: string, sharedSong?: ChatMessage['sharedSong']) => {
-    if (!currentUser) {
-      setIsLoginModalOpen(true);
-      return;
-    }
-    const senderName = currentUser.displayName || 'Thành Viên';
-    const senderRole = currentUser.role === 'admin' ? 'admin' : 'user';
-    const senderAvatar = currentUser.avatarUrl;
-    const senderUid = currentUser.uid;
-
-    const newMsg = await MusicService.sendChatMessage({
-      userId: senderUid,
-      userName: senderName,
-      userRole: senderRole,
-      userAvatar: senderAvatar,
-      content,
-      timestamp: Date.now(),
-      sharedSong,
-    });
-
-    setChatMessages((prev) => {
-      if (prev.some((m) => m.id === newMsg.id)) return prev;
-      return [...prev, newMsg];
-    });
-  };
-
-  const deleteChatMessage = async (id: string) => {
-    await MusicService.deleteChatMessage(id);
-    setChatMessages((prev) => prev.filter((m) => m.id !== id));
-  };
-
-  const editChatMessage = async (id: string, newContent: string) => {
-    await MusicService.editChatMessage(id, newContent);
-    setChatMessages((prev) => prev.map((m) => (m.id === id ? { ...m, content: newContent, isEdited: true } : m)));
-  };
-
-  const togglePinChatMessage = async (id: string, isPinned: boolean) => {
-    await MusicService.togglePinChatMessage(id, isPinned);
-    setChatMessages((prev) => prev.map((m) => (m.id === id ? { ...m, isPinned } : m)));
-  };
-
-  const banChatMember = async (userId: string, userName: string, durationMinutes: number | null) => {
-    await MusicService.banChatMember(userId, userName, durationMinutes);
-    const bannedAt = Date.now();
-    const bannedUntil = durationMinutes ? bannedAt + durationMinutes * 60 * 1000 : null;
-    setBannedMembers((prev) => ({
-      ...prev,
-      [userId]: { bannedUntil, bannedAt, userName },
-    }));
-  };
-
-  const unbanChatMember = async (userId: string) => {
-    await MusicService.unbanChatMember(userId);
-    setBannedMembers((prev) => {
-      const copy = { ...prev };
-      delete copy[userId];
-      return copy;
-    });
-  };
-
   return (
     <MusicContext.Provider
       value={{
@@ -3309,7 +3215,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         playbackSource,
         setPlaybackSource: handleSetPlaybackSource,
 
-        // Exclusive Albums & Chat Box
+        // Exclusive Albums
         exclusiveAlbums,
         selectedAlbum,
         setSelectedAlbum,
@@ -3325,15 +3231,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         syncExclusiveAlbumsToFirebase,
         playAlbumTrack,
         playCustomPool,
-
-        chatMessages,
-        sendChatMessage,
-        editChatMessage,
-        deleteChatMessage,
-        togglePinChatMessage,
-        banChatMember,
-        unbanChatMember,
-        bannedMembers,
 
         // Artist Biographies (Tiểu Sử Ca Sĩ)
         artistBios,

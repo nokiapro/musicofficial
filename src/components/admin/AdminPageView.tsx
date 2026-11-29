@@ -82,8 +82,8 @@ export const AdminPageView: React.FC = () => {
   // Website Settings State (Item 11)
   const [siteNameInput, setSiteNameInput] = useState(siteSettings?.siteName ?? '');
   const [siteSloganInput, setSiteSloganInput] = useState(siteSettings?.siteSlogan ?? '');
-  const [logoUrlInput, setLogoUrlInput] = useState(siteSettings?.logoUrl || 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png');
-  const [faviconUrlInput, setFaviconUrlInput] = useState(siteSettings?.faviconUrl || 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png');
+  const [logoUrlInput, setLogoUrlInput] = useState(siteSettings?.logoUrl || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
+  const [faviconUrlInput, setFaviconUrlInput] = useState(siteSettings?.faviconUrl || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
   const [defaultBalanceInput, setDefaultBalanceInput] = useState(siteSettings?.defaultStartingBalance?.toString() || '500000');
   const [defaultSongPriceInput, setDefaultSongPriceInput] = useState(siteSettings?.defaultSongPrice?.toString() || '20000');
   const [minListenDurationInput, setMinListenDurationInput] = useState(siteSettings?.minListenDurationSeconds?.toString() || '5');
@@ -222,7 +222,7 @@ export const AdminPageView: React.FC = () => {
   const [mp3128Url, setMp3128Url] = useState('');
   const [mp3Url, setMp3Url] = useState('');
   const [wavUrl, setWavUrl] = useState('');
-  const [coverImage, setCoverImage] = useState('https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png');
+  const [coverImage, setCoverImage] = useState('https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
   const [durationMinutes, setDurationMinutes] = useState('3');
   const [durationSeconds, setDurationSeconds] = useState('30');
   const [playCountInput, setPlayCountInput] = useState('0');
@@ -464,7 +464,7 @@ export const AdminPageView: React.FC = () => {
     setGenre('Việt Nam, V-Pop');
     setReleaseDate(new Date().getFullYear().toString());
     setProvider('XuanKen Official');
-    setCoverImage('https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png');
+    setCoverImage('https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
     setAudioFormat('MP3');
     setPrice('20000');
     setDurationMinutes('3');
@@ -603,7 +603,7 @@ export const AdminPageView: React.FC = () => {
           genre: genre.trim() || 'Việt Nam, V-Pop',
           releaseDate: releaseDate.trim() || new Date().getFullYear().toString(),
           provider: provider.trim() || 'XuanKen Official',
-          coverImage: coverImage.trim() || 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png',
+          coverImage: coverImage.trim() || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
           audioFormat,
           price: parseInt(price, 10) || 0,
           playCount: numPlayCount,
@@ -1593,7 +1593,6 @@ service cloud.firestore {
     match /vouchers/{voucherId} { allow read: if true; allow write: if isAdmin(); }
     match /site_settings/{settingId} { allow read: if true; allow write: if isAdmin(); }
     match /exclusive_albums/{albumId} { allow read: if true; allow write: if isAdmin(); }
-    match /chat_messages/{messageId} { allow read, create: if true; allow update, delete: if isAdmin(); }
     match /artist_bios/{artistId} { allow read: if true; allow write: if isAdmin(); }
     match /song_reports/{reportId} { allow create: if true; allow read, update, delete: if isAdmin(); }
     match /weekly_plays/{weekKey} { allow read: if true; allow write: if isSignedIn(); }
@@ -1682,10 +1681,6 @@ service cloud.firestore {
                       ".write": true
                     }
                   },
-                  banned_chat_members: {
-                    ".read": true,
-                    ".write": "auth != null"
-                  },
                   audio_settings: {
                     ".read": true,
                     ".write": "auth != null"
@@ -1693,10 +1688,6 @@ service cloud.firestore {
                   exclusive_albums: {
                     ".read": true,
                     ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))"
-                  },
-                  chat_messages: {
-                    ".read": true,
-                    ".write": true
                   },
                   users: {
                     "$userId": {
@@ -2373,8 +2364,8 @@ service firebase.storage {
                 onClick={() => {
                   setSiteNameInput(siteSettings?.siteName ?? '');
                   setSiteSloganInput(siteSettings?.siteSlogan ?? '');
-                  setLogoUrlInput(siteSettings?.logoUrl || 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png');
-                  setFaviconUrlInput(siteSettings?.faviconUrl || 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png');
+                  setLogoUrlInput(siteSettings?.logoUrl || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
+                  setFaviconUrlInput(siteSettings?.faviconUrl || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
                   setDefaultBalanceInput('500000');
                   setDefaultSongPriceInput('20000');
                   setMinListenDurationInput('5');

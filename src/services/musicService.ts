@@ -1,7 +1,7 @@
-import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo, limitToLast } from 'firebase/database';
+import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo } from 'firebase/database';
 import { doc, getDoc, setDoc, getDocs, collection, deleteDoc, query as fsQuery, where } from 'firebase/firestore';
 import { rtdb, db, auth } from './firebase';
-import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ChatMessage, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
+import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
 
 // Recursively strips all undefined properties from objects/arrays so Firebase never throws "value argument contains undefined"
 export function cleanForFirebase<T = any>(obj: any): T {
@@ -2044,137 +2044,6 @@ export const MusicService = {
   },
 
   // -------------------------------------------------------------
-  // Community Chat Box (100% Firebase)
-  // -------------------------------------------------------------
-  async fetchChatMessages(): Promise<ChatMessage[]> {
-    try {
-      const chatQuery = rtdbQuery(ref(rtdb, 'chat_messages'), limitToLast(60));
-      const snapshot = await get(chatQuery);
-      if (snapshot.exists()) {
-        const val = snapshot.val();
-        let list: ChatMessage[] = [];
-        if (Array.isArray(val)) {
-          list = val.filter(Boolean);
-        } else if (typeof val === 'object') {
-          list = Object.values(val);
-        }
-        if (list.length > 0) {
-          list.sort((a, b) => a.timestamp - b.timestamp);
-          return list;
-        }
-      }
-    } catch (e: any) {
-      const isPerm = e?.message?.toLowerCase().includes('permission_denied') || e?.message?.toLowerCase().includes('permission denied');
-      if (!isPerm) console.warn('Fetch chat messages notice:', e);
-    }
-
-    return DEFAULT_CHAT_MESSAGES;
-  },
-
-  async sendChatMessage(msg: Omit<ChatMessage, 'id'>): Promise<ChatMessage> {
-    const id = 'chat-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
-    let safeAvatar = msg.userAvatar;
-    if (typeof safeAvatar === 'string' && safeAvatar.startsWith('data:image/') && safeAvatar.length > 45000) {
-      safeAvatar = await compressImageDataUrl(safeAvatar, 96, 0.72);
-      if (safeAvatar.length > 60000) {
-        safeAvatar = undefined;
-      }
-    }
-    const newMsg: ChatMessage = {
-      ...msg,
-      userAvatar: safeAvatar,
-      id,
-      timestamp: msg.timestamp || Date.now(),
-    };
-
-    try {
-      await set(ref(rtdb, `chat_messages/${id}`), cleanForFirebase(newMsg));
-    } catch (e: any) {
-      console.warn('Send chat message RTDB notice:', e);
-    }
-
-    return newMsg;
-  },
-
-  async deleteChatMessage(id: string): Promise<void> {
-    try {
-      await set(ref(rtdb, `chat_messages/${id}`), null);
-    } catch (e) {}
-  },
-
-  async togglePinChatMessage(id: string, isPinned: boolean): Promise<void> {
-    try {
-      await update(ref(rtdb, `chat_messages/${id}`), { isPinned });
-    } catch (e) {}
-  },
-
-  async editChatMessage(id: string, newContent: string): Promise<void> {
-    try {
-      await update(ref(rtdb, `chat_messages/${id}`), { content: newContent, isEdited: true });
-    } catch (e) {}
-  },
-
-  async fetchBannedUsers(): Promise<Record<string, { bannedUntil: number | null; bannedAt: number; userName: string }>> {
-    try {
-      const snapshot = await get(ref(rtdb, 'banned_chat_members'));
-      if (snapshot.exists()) {
-        return snapshot.val() || {};
-      }
-    } catch (e) {}
-    return {};
-  },
-
-  async banChatMember(userId: string, userName: string, durationMinutes: number | null): Promise<void> {
-    const bannedAt = Date.now();
-    const bannedUntil = durationMinutes ? bannedAt + durationMinutes * 60 * 1000 : null;
-    const data = { bannedUntil, bannedAt, userName };
-    try {
-      await set(ref(rtdb, `banned_chat_members/${userId}`), data);
-    } catch (e) {}
-  },
-
-  async unbanChatMember(userId: string): Promise<void> {
-    try {
-      await set(ref(rtdb, `banned_chat_members/${userId}`), null);
-    } catch (e) {}
-  },
-
-  subscribeToChatMessages(onUpdate: (messages: ChatMessage[]) => void): () => void {
-    try {
-      const chatRef = rtdbQuery(ref(rtdb, 'chat_messages'), limitToLast(60));
-      return onValue(
-        chatRef,
-        (snapshot: any) => {
-          if (snapshot.exists()) {
-            const val = snapshot.val();
-            let list: ChatMessage[] = [];
-            if (Array.isArray(val)) {
-              list = val.filter(Boolean);
-            } else if (typeof val === 'object' && val !== null) {
-              list = Object.values(val);
-            }
-            const seen = new Set<string>();
-            const uniqueList: ChatMessage[] = [];
-            for (const m of list) {
-              if (m && m.id && !seen.has(m.id)) {
-                seen.add(m.id);
-                uniqueList.push(m);
-              }
-            }
-            uniqueList.sort((a, b) => a.timestamp - b.timestamp);
-            onUpdate(uniqueList);
-          } else {
-            onUpdate(DEFAULT_CHAT_MESSAGES);
-          }
-        },
-        () => {}
-      );
-    } catch (e) {
-      return () => {};
-    }
-  },
-
-  // -------------------------------------------------------------
   // Artist Biographies Management (Tiểu Sử Ca Sĩ - 100% Firebase)
   // -------------------------------------------------------------
   async fetchArtistBios(): Promise<ArtistBio[]> {
@@ -2596,26 +2465,6 @@ export const DEFAULT_EXCLUSIVE_ALBUMS: ExclusiveAlbum[] = [
         playCount: 1540,
       },
     ],
-  },
-];
-
-export const DEFAULT_CHAT_MESSAGES: ChatMessage[] = [
-  {
-    id: 'chat-pin-01',
-    userId: 'admin-xuanken',
-    userName: 'XuanKen Admin',
-    userRole: 'admin',
-    content: '🎉 Chào mừng các bạn đến với Cộng Đồng Chat XuanKen Music! Cùng lắng nghe những giai điệu tuyệt vời và trò chuyện vui vẻ nhé! ❤️',
-    timestamp: Date.now() - 3600000,
-    isPinned: true,
-  },
-  {
-    id: 'chat-msg-02',
-    userId: 'user-guest-01',
-    userName: 'Minh Hoàng',
-    userRole: 'user',
-    content: 'Album Nhạc Hay mới ra chất lượng đỉnh quá mọi người ơi, nghe bằng tai nghe bass đã tai thật sự 🔥🎶',
-    timestamp: Date.now() - 1800000,
   },
 ];
 

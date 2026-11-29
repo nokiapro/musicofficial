@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, X, Settings, Palette, Waves, Clock, Disc3, MessageSquare, ListMusic, Mic2, CalendarCheck } from 'lucide-react';
+import { Search, X, Settings, Palette, Waves, Clock, Disc3, ListMusic, Mic2, CalendarCheck } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ThemeId } from '../../types/music';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
@@ -49,12 +49,6 @@ export const MobileTopBar: React.FC = () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [isSettingsOpen]);
-
-  useEffect(() => {
-    if (!currentUser && activeMobileTab === 'chat') {
-      setActiveMobileTab('discover');
-    }
-  }, [currentUser, activeMobileTab, setActiveMobileTab]);
 
   const themeList: { id: ThemeId; name: string; hex: string }[] = [
     { id: 'purple', name: 'Tím Zing', hex: '#9b4de0' },
@@ -360,22 +354,6 @@ export const MobileTopBar: React.FC = () => {
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
           )}
         </button>
-
-        {currentUser && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={() => setActiveMobileTab('chat')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full whitespace-nowrap transition-all cursor-pointer ${
-                activeMobileTab === 'chat'
-                  ? 'bg-[#0284c7] text-white shadow-[0_4px_14px_rgba(2,132,199,0.45)]'
-                  : 'bg-white/[0.06] border border-white/[0.07] text-white/75 hover:text-white'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>Chat Box</span>
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

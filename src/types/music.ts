@@ -78,9 +78,9 @@ export type ThemeId =
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
-export type ActiveDesktopTab = 'discover' | 'store' | 'admin' | 'chart' | 'albums' | 'artists' | 'chat' | 'radio' | 'library' | 'weeklyTop';
+export type ActiveDesktopTab = 'discover' | 'store' | 'admin' | 'chart' | 'albums' | 'artists' | 'radio' | 'library' | 'weeklyTop';
 
-export type ActiveMobileTab = 'discover' | 'store' | 'admin' | 'chart' | 'albums' | 'artists' | 'chat' | 'library' | 'profile';
+export type ActiveMobileTab = 'discover' | 'store' | 'admin' | 'chart' | 'albums' | 'artists' | 'library' | 'profile';
 
 export interface ArtistBio {
   id: string;
@@ -132,29 +132,6 @@ export interface ExclusiveAlbum {
   genre?: string;
   songs: AlbumSong[];
   createdAt: string;
-}
-
-export interface ChatMessage {
-  id: string;
-  userId: string;
-  userName: string;
-  userAvatar?: string;
-  userRole: 'admin' | 'user';
-  content: string;
-  timestamp: number;
-  sharedSong?: {
-    id: string;
-    title: string;
-    artists: string;
-    coverImage?: string;
-    mp3Url?: string;
-    wavUrl?: string;
-    duration?: number;
-    isAlbumTrack?: boolean;
-    albumTitle?: string;
-  };
-  isPinned?: boolean;
-  isEdited?: boolean;
 }
 
 export interface Playlist {

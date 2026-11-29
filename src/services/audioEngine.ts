@@ -382,7 +382,7 @@ export class AudioEngine {
     }
 
     try {
-      const defaultArtwork = 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png';
+      const defaultArtwork = 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
       const artworkSrc = song.coverImage || defaultArtwork;
 
       navigator.mediaSession.metadata = new MediaMetadata({

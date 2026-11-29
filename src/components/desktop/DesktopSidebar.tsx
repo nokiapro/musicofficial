@@ -5,7 +5,6 @@ import {
   ShieldCheck,
   TrendingUp,
   Disc3,
-  MessageSquare,
   FolderHeart,
   Disc,
   Flame,
@@ -47,7 +46,7 @@ export const DesktopSidebar: React.FC = () => {
     if (!isAdmin && activeDesktopTab === 'admin') {
       setActiveDesktopTab('discover');
     }
-    if (!currentUser && (activeDesktopTab === 'chat' || activeDesktopTab === 'library')) {
+    if (!currentUser && activeDesktopTab === 'library') {
       setActiveDesktopTab('discover');
     }
   }, [isAdmin, currentUser, activeDesktopTab, setActiveDesktopTab]);
@@ -59,7 +58,6 @@ export const DesktopSidebar: React.FC = () => {
     { id: 'weeklyTop', label: 'Top Tuần', icon: <Flame className="w-5 h-5 text-amber-400" />, isHot: true },
     { id: 'albums', label: 'Album Nhạc Hay', icon: <Disc3 className="w-5 h-5 text-purple-400" /> },
     { id: 'artists', label: 'Tiểu Sử Ca Sĩ', icon: <Mic2 className="w-5 h-5 text-pink-400" /> },
-    ...(currentUser ? [{ id: 'chat' as ActiveDesktopTab, label: 'Chat Box', icon: <MessageSquare className="w-5 h-5 text-sky-400" />, isLive: true }] : []),
     { id: 'store', label: 'Cửa Hàng Nhạc', icon: <ShoppingBag className="w-5 h-5" /> },
     ...(isAdmin ? [{ id: 'admin' as ActiveDesktopTab, label: 'Admin Quản Trị', icon: <ShieldCheck className="w-5 h-5 text-amber-400" /> }] : []),
     ...(currentUser ? [{ id: 'library' as ActiveDesktopTab, label: 'Thư Viện Của Tôi', icon: <FolderHeart className="w-5 h-5" /> }] : []),

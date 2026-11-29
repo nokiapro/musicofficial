@@ -24,7 +24,6 @@ import { useMusic } from '../../context/MusicContext';
 import { MobileTopBar } from './MobileTopBar';
 import { MobileBottomNav } from './MobileBottomNav';
 import { MobileMiniPlayer } from './MobileMiniPlayer';
-import { FloatingVinylDisc } from './FloatingVinylDisc';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
 
@@ -39,9 +38,6 @@ const MobileFullPlayerModal = lazy(() =>
 );
 const CuratedAlbumsView = lazy(() =>
   import('../albums/CuratedAlbumsView').then((m) => ({ default: m.CuratedAlbumsView }))
-);
-const ChatBoxView = lazy(() =>
-  import('../chat/ChatBoxView').then((m) => ({ default: m.ChatBoxView }))
 );
 const PlaylistDetailView = lazy(() =>
   import('../playlist/PlaylistDetailView').then((m) => ({ default: m.PlaylistDetailView }))
@@ -109,12 +105,6 @@ export const MobileAppLayout: React.FC = () => {
   const chartListRef = useRef<HTMLDivElement | null>(null);
   const likedListRef = useRef<HTMLDivElement | null>(null);
   const purchasedListRef = useRef<HTMLDivElement | null>(null);
-
-  React.useEffect(() => {
-    if (!currentUser && activeMobileTab === 'chat') {
-      setActiveMobileTab('discover');
-    }
-  }, [currentUser, activeMobileTab, setActiveMobileTab]);
 
   // Search filtering across all songs and album tracks (Requirement 3)
   const baseSearchPool = searchQuery.trim() ? (allSearchableSongs || songs) : songs;
@@ -1274,13 +1264,6 @@ export const MobileAppLayout: React.FC = () => {
           </div>
         );
 
-      case 'chat':
-        return (
-          <div className="pb-32 px-2 pt-2 max-w-6xl mx-auto">
-            <ChatBoxView />
-          </div>
-        );
-
       case 'profile':
         return <MobileProfileView />;
 
@@ -1328,20 +1311,13 @@ export const MobileAppLayout: React.FC = () => {
         {/* Mobile App Header */}
         <MobileTopBar />
 
-        {/* Main Content Area: Chat Box has overflow-hidden and fills height */}
-        <main
-          className={`flex-1 min-h-0 flex flex-col ambient-page-glow ${
-            activeMobileTab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto no-scrollbar'
-          }`}
-        >
+        {/* Main Content Area */}
+        <main className="flex-1 min-h-0 flex flex-col ambient-page-glow overflow-y-auto no-scrollbar">
           <Suspense fallback={<MobileTabFallback />}>{renderTabContent()}</Suspense>
         </main>
 
-        {/* Mini Player: Hide bottom player when in chat box (Item 8) */}
-        {activeMobileTab !== 'chat' && <MobileMiniPlayer />}
-
-        {/* Floating Draggable Vinyl Disc when in Chat Box (Item 1: lơ lửng khắp màn hình) */}
-        {activeMobileTab === 'chat' && currentSong && <FloatingVinylDisc />}
+        {/* Mini Player */}
+        <MobileMiniPlayer />
 
         {/* Bottom Tab Navigation */}
         <MobileBottomNav />
