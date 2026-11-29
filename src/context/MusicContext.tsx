@@ -3,7 +3,7 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, on
 import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
 import { auth } from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
-import { MusicService, mergeDailyCheckInStates } from '../services/musicService';
+import { MusicService, mergeDailyCheckInStates, normalizeLegacyLogoUrl } from '../services/musicService';
 import { calculateDailyCheckInReward, CheckInRewardBreakdown, getVietnamDateParts, getYesterdayVietnamKey } from '../utils/vietnamHolidays';
 
 // Danh sách Super Admin toàn quyền vĩnh viễn
@@ -258,7 +258,20 @@ const readCachedSiteSettings = (): SiteSettings => {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return { ...DEFAULT_SITE_SETTINGS, ...parsed };
+        const merged: SiteSettings = {
+          ...DEFAULT_SITE_SETTINGS,
+          ...parsed,
+          ...(typeof parsed.logoUrl === 'string' && parsed.logoUrl
+            ? { logoUrl: normalizeLegacyLogoUrl(parsed.logoUrl) }
+            : {}),
+          ...(typeof parsed.faviconUrl === 'string' && parsed.faviconUrl
+            ? { faviconUrl: normalizeLegacyLogoUrl(parsed.faviconUrl) }
+            : {}),
+        };
+        if (merged.logoUrl !== parsed.logoUrl || merged.faviconUrl !== parsed.faviconUrl) {
+          writeCachedSiteSettings(merged);
+        }
+        return merged;
       }
     }
   } catch (e) {}
@@ -276,7 +289,23 @@ const readCachedSongs = (): Song[] => {
     const raw = localStorage.getItem(SONGS_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        let changed = false;
+        const normalized = parsed.map((s: any) => {
+          if (s && typeof s.coverImage === 'string' && s.coverImage) {
+            const nextCover = normalizeLegacyLogoUrl(s.coverImage);
+            if (nextCover !== s.coverImage) {
+              changed = true;
+              return { ...s, coverImage: nextCover };
+            }
+          }
+          return s;
+        });
+        if (changed) {
+          localStorage.setItem(SONGS_CACHE_KEY, JSON.stringify(normalized));
+        }
+        return normalized;
+      }
     }
   } catch (e) {}
   return [];
@@ -287,6 +316,7 @@ const writeCachedSongs = (list: Song[]) => {
     // Strip protected 320/WAV urls in public localStorage cache
     const lean = list.map(({ mp3Url, wavUrl, lrcRaw, lyrics, ...rest }) => ({
       ...rest,
+      coverImage: normalizeLegacyLogoUrl(rest.coverImage),
       lyrics: [],
       lrcRaw: '',
     }));
@@ -299,7 +329,36 @@ const readCachedAlbums = (): ExclusiveAlbum[] => {
     const raw = localStorage.getItem(ALBUMS_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        let changed = false;
+        const normalized = parsed.map((alb: any) => {
+          if (!alb || typeof alb !== 'object') return alb;
+          let albChanged = false;
+          const nextCover = typeof alb.coverImage === 'string' ? normalizeLegacyLogoUrl(alb.coverImage) : alb.coverImage;
+          if (nextCover !== alb.coverImage) albChanged = true;
+          const nextSongs = Array.isArray(alb.songs)
+            ? alb.songs.map((s: any) => {
+                if (s && typeof s.coverImage === 'string' && s.coverImage) {
+                  const sc = normalizeLegacyLogoUrl(s.coverImage);
+                  if (sc !== s.coverImage) {
+                    albChanged = true;
+                    return { ...s, coverImage: sc };
+                  }
+                }
+                return s;
+              })
+            : alb.songs;
+          if (albChanged) {
+            changed = true;
+            return { ...alb, coverImage: nextCover, songs: nextSongs };
+          }
+          return alb;
+        });
+        if (changed) {
+          localStorage.setItem(ALBUMS_CACHE_KEY, JSON.stringify(normalized));
+        }
+        return normalized;
+      }
     }
   } catch (e) {}
   return [];
@@ -419,6 +478,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [dailyCheckInState, setDailyCheckInState] = useState<DailyCheckInState>(EMPTY_CHECKIN_STATE);
   const dailyCheckInRef = useRef<DailyCheckInState>(EMPTY_CHECKIN_STATE);
   const memberBaseBalanceRef = useRef<number>(0);
+  const hasMigratedLegacyLogosRef = useRef<boolean>(false);
   const [isDailyCheckInModalOpen, setIsDailyCheckInModalOpen] = useState<boolean>(false);
   const [isClaimingCheckIn, setIsClaimingCheckIn] = useState<boolean>(false);
 
@@ -3056,6 +3116,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
   };
+
+  // Permanently migrate legacy GitHub logo URLs stored in Firebase once per admin session
+  useEffect(() => {
+    if (isAdmin && !hasMigratedLegacyLogosRef.current) {
+      hasMigratedLegacyLogosRef.current = true;
+      MusicService.migrateLegacyLogoUrlsInFirebase().catch(() => {});
+    }
+  }, [isAdmin]);
 
   // Fetch full members list ONLY when Admin actually opens the Admin panel (saves 2 roundtrips on startup)
   useEffect(() => {

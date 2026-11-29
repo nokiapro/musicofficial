@@ -95,6 +95,40 @@ export function sanitizeForFirestore<T = any>(obj: T, maxBytes = 850000): T {
   return out as T;
 }
 
+export const LEGACY_GITHUB_LOGO_URL = 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png';
+export const OFFICIAL_LOGO_URL = 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
+
+export function normalizeLegacyLogoUrl(url?: unknown): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  const legacyLower = LEGACY_GITHUB_LOGO_URL.toLowerCase();
+  if (
+    lower === legacyLower ||
+    lower.startsWith(`${legacyLower}?`) ||
+    lower.startsWith(`${legacyLower}#`)
+  ) {
+    return OFFICIAL_LOGO_URL;
+  }
+  return trimmed;
+}
+
+function isLegacyGithubLogoUrl(url?: unknown): boolean {
+  if (typeof url !== 'string') return false;
+  const normalized = normalizeLegacyLogoUrl(url);
+  return normalized === OFFICIAL_LOGO_URL && url.trim().toLowerCase() !== OFFICIAL_LOGO_URL.toLowerCase();
+}
+
+function normalizeSiteSettingsUrls(raw: any): SiteSettings {
+  if (!raw || typeof raw !== 'object') return raw;
+  return {
+    ...raw,
+    ...(typeof raw.logoUrl === 'string' && raw.logoUrl ? { logoUrl: normalizeLegacyLogoUrl(raw.logoUrl) } : {}),
+    ...(typeof raw.faviconUrl === 'string' && raw.faviconUrl ? { faviconUrl: normalizeLegacyLogoUrl(raw.faviconUrl) } : {}),
+  } as SiteSettings;
+}
+
 export function normalizeDailyCheckInState(raw: any): DailyCheckInState | null {
   if (!raw || typeof raw !== 'object') return null;
 
@@ -270,7 +304,7 @@ export function sanitizeSong(raw: any, idFallback: string): Song {
     lyrics: Array.isArray(raw?.lyrics) ? raw.lyrics : [],
     lrcRaw: raw?.lrcRaw || '',
     lrcUrl: raw?.lrcUrl || '',
-    coverImage: raw?.coverImage || '',
+    coverImage: normalizeLegacyLogoUrl(raw?.coverImage),
     coverGradient: raw?.coverGradient || 'from-purple-600 to-indigo-800',
     demoUrl: raw?.demoUrl || '',
     mp3_128Url: raw?.mp3_128Url || '',
@@ -296,7 +330,9 @@ export function sanitizeAlbum(raw: any, idFallback: string): ExclusiveAlbum {
 
   const albumId = raw?.id || idFallback;
   const albumArtist = raw?.artist || 'XuanKen Official';
-  const albumCover = raw?.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
+  const albumCover =
+    normalizeLegacyLogoUrl(raw?.coverImage) ||
+    'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
 
   const fallbackAudioTracks = [
     'BANTINHCADAUTIEN-XUANKEN.mp3',
@@ -332,7 +368,7 @@ export function sanitizeAlbum(raw: any, idFallback: string): ExclusiveAlbum {
       artists: s?.artists || albumArtist,
       duration: typeof s?.duration === 'number' && s.duration > 0 ? s.duration : 210,
       audioFormat: s?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
-      coverImage: s?.coverImage || albumCover,
+      coverImage: normalizeLegacyLogoUrl(s?.coverImage) || albumCover,
       mp3Url: fixAudioUrl(s?.mp3Url, idx),
       wavUrl: fixAudioUrl(s?.wavUrl || s?.mp3Url, idx),
       demoUrl: validUrl,
@@ -1163,6 +1199,9 @@ export const MusicService = {
           if (p && p.id) {
             byId.set(p.id, {
               ...p,
+              ...(typeof p.coverImage === 'string' && p.coverImage
+                ? { coverImage: normalizeLegacyLogoUrl(p.coverImage) }
+                : {}),
               songIds: Array.isArray(p.songIds) ? p.songIds : [],
             });
           }
@@ -1185,6 +1224,9 @@ export const MusicService = {
             byId.set(val.id || d.id, {
               ...val,
               id: val.id || d.id,
+              ...(typeof val.coverImage === 'string' && val.coverImage
+                ? { coverImage: normalizeLegacyLogoUrl(val.coverImage) }
+                : {}),
               songIds: Array.isArray(val.songIds) ? val.songIds : [],
             } as Playlist);
           }
@@ -1215,6 +1257,9 @@ export const MusicService = {
               .filter((p: any) => p && p.id)
               .map((p: any) => ({
                 ...p,
+                ...(typeof p.coverImage === 'string' && p.coverImage
+                  ? { coverImage: normalizeLegacyLogoUrl(p.coverImage) }
+                  : {}),
                 songIds: Array.isArray(p.songIds) ? p.songIds : [],
               }));
             onUpdate(list);
@@ -1765,7 +1810,7 @@ export const MusicService = {
     try {
       const snapshot = await get(ref(rtdb, 'site_settings'));
       if (snapshot.exists() && snapshot.val()) {
-        return snapshot.val();
+        return normalizeSiteSettingsUrls(snapshot.val());
       }
     } catch (e) {
       console.warn('Site settings RTDB fetch notice:', e);
@@ -1773,7 +1818,7 @@ export const MusicService = {
     try {
       const fsSnap = await getDoc(doc(db, 'site_settings', 'global'));
       if (fsSnap.exists()) {
-        return fsSnap.data() as SiteSettings;
+        return normalizeSiteSettingsUrls(fsSnap.data());
       }
     } catch (e) {
       console.warn('Site settings Firestore fetch notice:', e);
@@ -1788,12 +1833,12 @@ export const MusicService = {
         ref(rtdb, 'site_settings'),
         (snapshot: any) => {
           if (snapshot.exists() && snapshot.val()) {
-            onUpdate(snapshot.val());
+            onUpdate(normalizeSiteSettingsUrls(snapshot.val()));
           } else if (!didFallback) {
             didFallback = true;
             getDoc(doc(db, 'site_settings', 'global'))
               .then((fsSnap) => {
-                if (fsSnap.exists()) onUpdate(fsSnap.data() as SiteSettings);
+                if (fsSnap.exists()) onUpdate(normalizeSiteSettingsUrls(fsSnap.data()));
               })
               .catch(() => {});
           }
@@ -2167,6 +2212,143 @@ export const MusicService = {
     try {
       await deleteDoc(doc(db, 'artist_bios', id));
     } catch (e) {}
+  },
+
+  async migrateLegacyLogoUrlsInFirebase(): Promise<number> {
+    let migratedCount = 0;
+
+    // 1. RTDB songs
+    try {
+      const songsSnap = await get(ref(rtdb, 'songs'));
+      if (songsSnap.exists() && songsSnap.val() && typeof songsSnap.val() === 'object') {
+        const raw = songsSnap.val() as Record<string, any>;
+        const patchTasks: Promise<void>[] = [];
+        Object.entries(raw).forEach(([key, val]) => {
+          if (val && isLegacyGithubLogoUrl(val.coverImage)) {
+            migratedCount += 1;
+            patchTasks.push(
+              update(ref(rtdb, `songs/${key}`), { coverImage: OFFICIAL_LOGO_URL }).catch(() => {})
+            );
+          }
+        });
+        if (patchTasks.length > 0) await Promise.all(patchTasks);
+      }
+    } catch (e) {
+      console.warn('RTDB songs logo migration notice:', e);
+    }
+
+    // 2. Firestore songs
+    try {
+      const fsSongsSnap = await getDocs(collection(db, 'songs'));
+      if (!fsSongsSnap.empty) {
+        const fsTasks: Promise<void>[] = [];
+        fsSongsSnap.forEach((d: any) => {
+          const val = d.data();
+          if (val && isLegacyGithubLogoUrl(val.coverImage)) {
+            migratedCount += 1;
+            fsTasks.push(
+              setDoc(doc(db, 'songs', d.id), { coverImage: OFFICIAL_LOGO_URL }, { merge: true }).catch(() => {})
+            );
+          }
+        });
+        if (fsTasks.length > 0) await Promise.all(fsTasks);
+      }
+    } catch (e) {
+      console.warn('Firestore songs logo migration notice:', e);
+    }
+
+    // 3. RTDB exclusive_albums
+    try {
+      const albumsSnap = await get(ref(rtdb, 'exclusive_albums'));
+      if (albumsSnap.exists() && albumsSnap.val() && typeof albumsSnap.val() === 'object') {
+        const rawAlbums = albumsSnap.val() as Record<string, any>;
+        const albumTasks: Promise<void>[] = [];
+        Object.entries(rawAlbums).forEach(([albKey, albVal]) => {
+          if (!albVal || typeof albVal !== 'object') return;
+          const patch: Record<string, any> = {};
+          let changed = false;
+          if (isLegacyGithubLogoUrl(albVal.coverImage)) {
+            patch.coverImage = OFFICIAL_LOGO_URL;
+            changed = true;
+          }
+          if (Array.isArray(albVal.songs)) {
+            let songsChanged = false;
+            const updatedSongs = albVal.songs.map((s: any) => {
+              if (s && isLegacyGithubLogoUrl(s.coverImage)) {
+                songsChanged = true;
+                return { ...s, coverImage: OFFICIAL_LOGO_URL };
+              }
+              return s;
+            });
+            if (songsChanged) {
+              patch.songs = updatedSongs;
+              changed = true;
+            }
+          } else if (albVal.songs && typeof albVal.songs === 'object') {
+            let songsChanged = false;
+            const updatedSongsObj: Record<string, any> = {};
+            Object.entries(albVal.songs).forEach(([sk, sv]: [string, any]) => {
+              if (sv && isLegacyGithubLogoUrl(sv.coverImage)) {
+                songsChanged = true;
+                updatedSongsObj[sk] = { ...sv, coverImage: OFFICIAL_LOGO_URL };
+              } else {
+                updatedSongsObj[sk] = sv;
+              }
+            });
+            if (songsChanged) {
+              patch.songs = updatedSongsObj;
+              changed = true;
+            }
+          }
+          if (changed) {
+            migratedCount += 1;
+            albumTasks.push(
+              update(ref(rtdb, `exclusive_albums/${albKey}`), patch).catch(() => {})
+            );
+          }
+        });
+        if (albumTasks.length > 0) await Promise.all(albumTasks);
+      }
+    } catch (e) {
+      console.warn('RTDB albums logo migration notice:', e);
+    }
+
+    // 4. RTDB playlists
+    try {
+      const playlistsSnap = await get(ref(rtdb, 'playlists'));
+      if (playlistsSnap.exists() && playlistsSnap.val() && typeof playlistsSnap.val() === 'object') {
+        const rawPlaylists = playlistsSnap.val() as Record<string, any>;
+        const plTasks: Promise<void>[] = [];
+        Object.entries(rawPlaylists).forEach(([plKey, plVal]) => {
+          if (plVal && isLegacyGithubLogoUrl(plVal.coverImage)) {
+            migratedCount += 1;
+            plTasks.push(
+              update(ref(rtdb, `playlists/${plKey}`), { coverImage: OFFICIAL_LOGO_URL }).catch(() => {})
+            );
+          }
+        });
+        if (plTasks.length > 0) await Promise.all(plTasks);
+      }
+    } catch (e) {
+      console.warn('RTDB playlists logo migration notice:', e);
+    }
+
+    // 5. RTDB site_settings
+    try {
+      const siteSnap = await get(ref(rtdb, 'site_settings'));
+      if (siteSnap.exists() && siteSnap.val() && typeof siteSnap.val() === 'object') {
+        const siteVal = siteSnap.val();
+        const sitePatch: Record<string, any> = {};
+        if (isLegacyGithubLogoUrl(siteVal.logoUrl)) sitePatch.logoUrl = OFFICIAL_LOGO_URL;
+        if (isLegacyGithubLogoUrl(siteVal.faviconUrl)) sitePatch.faviconUrl = OFFICIAL_LOGO_URL;
+        if (Object.keys(sitePatch).length > 0) {
+          migratedCount += 1;
+          await update(ref(rtdb, 'site_settings'), sitePatch).catch(() => {});
+        }
+      }
+    } catch (e) {}
+
+    return migratedCount;
   },
 };
 

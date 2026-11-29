@@ -695,6 +695,34 @@ async function fetchCachedRtdb<T>(nodePath: string, ttlMs = 10000): Promise<T | 
   return hit ? (hit.data as T) : null;
 }
 
+const LEGACY_GITHUB_LOGO_URL = 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png';
+const OFFICIAL_LOGO_URL = 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
+
+function normalizeLegacyLogoUrl(url?: unknown): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  const legacyLower = LEGACY_GITHUB_LOGO_URL.toLowerCase();
+  if (
+    lower === legacyLower ||
+    lower.startsWith(`${legacyLower}?`) ||
+    lower.startsWith(`${legacyLower}#`)
+  ) {
+    return OFFICIAL_LOGO_URL;
+  }
+  return trimmed;
+}
+
+function normalizeSiteSettingsResponse(raw: Record<string, unknown> | null) {
+  if (!raw || typeof raw !== 'object') return raw;
+  return {
+    ...raw,
+    ...(typeof raw.logoUrl === 'string' && raw.logoUrl ? { logoUrl: normalizeLegacyLogoUrl(raw.logoUrl) } : {}),
+    ...(typeof raw.faviconUrl === 'string' && raw.faviconUrl ? { faviconUrl: normalizeLegacyLogoUrl(raw.faviconUrl) } : {}),
+  };
+}
+
 function sanitizeSongForUser(
   raw: RawSong,
   idFallback: string,
@@ -737,7 +765,7 @@ function sanitizeSongForUser(
       typeof raw?.duration === 'number' && raw.duration > 0
         ? raw.duration
         : 210,
-    coverImage: raw?.coverImage || null,
+    coverImage: normalizeLegacyLogoUrl(raw?.coverImage) || null,
     coverGradient: raw?.coverGradient || 'from-purple-600 to-indigo-800',
     releaseDate: raw?.releaseDate || '2026',
     composer: raw?.composer || raw?.artists || 'XuanKen',
@@ -799,7 +827,7 @@ function sanitizeAlbumSongForUser(
         ? raw.duration
         : 210,
     audioFormat: raw?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
-    coverImage: raw?.coverImage || albumCover,
+    coverImage: normalizeLegacyLogoUrl(raw?.coverImage) || albumCover,
     price,
     isPaid,
     isPurchased: hasFullAccess,
@@ -900,7 +928,7 @@ async function getAllAlbumsForUser(userCtx?: UserContext) {
     .map(([key, val]) => {
       const albumId = val?.id || key;
       const albumArtist = val?.artist || 'XuanKen Official';
-      const albumCover = val?.coverImage || '';
+      const albumCover = normalizeLegacyLogoUrl(val?.coverImage);
       const rawSongs: RawSong[] = Array.isArray(val?.songs)
         ? val.songs.filter(Boolean)
         : val?.songs && typeof val.songs === 'object'
@@ -1720,7 +1748,7 @@ async function startServer() {
         success: true,
         authenticated: Boolean(user),
         weekKey,
-        site: settings || {
+        site: normalizeSiteSettingsResponse(settings) || {
           siteName: '',
           siteSlogan: '',
         },
@@ -3489,7 +3517,7 @@ async function startServer() {
       const settings = await fetchCachedRtdb<Record<string, unknown>>('site_settings');
       res.json({
         success: true,
-        data: settings || {
+        data: normalizeSiteSettingsResponse(settings) || {
           siteName: '',
           siteSlogan: '',
         },
