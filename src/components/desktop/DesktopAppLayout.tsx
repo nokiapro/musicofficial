@@ -1,19 +1,44 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { useMusic } from '../../context/MusicContext';
 import { DesktopSidebar } from './DesktopSidebar';
 import { DesktopHeader } from './DesktopHeader';
 import { DesktopPlayerBar } from './DesktopPlayerBar';
 import { DesktopQueueDrawer } from './DesktopQueueDrawer';
 import { DesktopSongListView } from './DesktopSongListView';
-import { DesktopChartPage } from './DesktopChartPage';
-import { DesktopLibraryPage } from './DesktopLibraryPage';
-import { StorePageView } from '../store/StorePageView';
-import { AdminPageView } from '../admin/AdminPageView';
-import { DesktopWeeklyTopPage } from './DesktopWeeklyTopPage';
-import { DesktopProfileModal } from './DesktopProfileModal';
-import { CuratedAlbumsView } from '../albums/CuratedAlbumsView';
-import { ChatBoxView } from '../chat/ChatBoxView';
-import { ArtistBioPageView } from '../artists/ArtistBioPageView';
+
+const DesktopChartPage = lazy(() =>
+  import('./DesktopChartPage').then((m) => ({ default: m.DesktopChartPage }))
+);
+const DesktopLibraryPage = lazy(() =>
+  import('./DesktopLibraryPage').then((m) => ({ default: m.DesktopLibraryPage }))
+);
+const StorePageView = lazy(() =>
+  import('../store/StorePageView').then((m) => ({ default: m.StorePageView }))
+);
+const AdminPageView = lazy(() =>
+  import('../admin/AdminPageView').then((m) => ({ default: m.AdminPageView }))
+);
+const DesktopWeeklyTopPage = lazy(() =>
+  import('./DesktopWeeklyTopPage').then((m) => ({ default: m.DesktopWeeklyTopPage }))
+);
+const DesktopProfileModal = lazy(() =>
+  import('./DesktopProfileModal').then((m) => ({ default: m.DesktopProfileModal }))
+);
+const CuratedAlbumsView = lazy(() =>
+  import('../albums/CuratedAlbumsView').then((m) => ({ default: m.CuratedAlbumsView }))
+);
+const ChatBoxView = lazy(() =>
+  import('../chat/ChatBoxView').then((m) => ({ default: m.ChatBoxView }))
+);
+const ArtistBioPageView = lazy(() =>
+  import('../artists/ArtistBioPageView').then((m) => ({ default: m.ArtistBioPageView }))
+);
+
+const TabFallback: React.FC = () => (
+  <div className="py-16 flex items-center justify-center">
+    <div className="w-7 h-7 rounded-full border-2 border-white/15 border-t-[var(--color-accent)] animate-spin" />
+  </div>
+);
 
 export const DesktopAppLayout: React.FC = () => {
   const { activeDesktopTab, isProfileModalOpen, setIsProfileModalOpen } = useMusic();
@@ -21,15 +46,12 @@ export const DesktopAppLayout: React.FC = () => {
   const renderContent = () => {
     switch (activeDesktopTab) {
       case 'discover':
-        // Requirement 2: The table with STT - TÊN BÀI - TÊN CA SỸ - LRC - THỜI LƯỢNG - MP3 HAY WAV
         return <DesktopSongListView />;
 
       case 'store':
-        // Requirement 4: Cửa hàng mua nhạc (Demo 60s vs Full)
         return <StorePageView />;
 
       case 'admin':
-        // Requirement 5: Trang Admin quản lý website, thêm sửa xóa bài hát
         return <AdminPageView />;
 
       case 'chart':
@@ -72,7 +94,9 @@ export const DesktopAppLayout: React.FC = () => {
         <div className="flex-1 flex flex-col overflow-hidden relative">
           <DesktopHeader />
           <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 ambient-page-glow">
-            <div className="w-full max-w-full mx-auto">{renderContent()}</div>
+            <div className="w-full max-w-full mx-auto">
+              <Suspense fallback={<TabFallback />}>{renderContent()}</Suspense>
+            </div>
           </main>
         </div>
 
@@ -84,10 +108,12 @@ export const DesktopAppLayout: React.FC = () => {
       <DesktopPlayerBar />
 
       {/* Desktop Profile Modal */}
-      <DesktopProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <DesktopProfileModal
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+        />
+      </Suspense>
     </div>
   );
 };

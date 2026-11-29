@@ -8,7 +8,26 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
+      },
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+              return 'react-vendor';
+            }
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) {
+              return 'firebase';
+            }
+            if (id.includes('/lucide-react/')) {
+              return 'lucide';
+            }
+            return undefined;
+          },
+        },
       },
     },
     server: {

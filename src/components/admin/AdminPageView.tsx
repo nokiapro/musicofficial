@@ -87,6 +87,8 @@ export const AdminPageView: React.FC = () => {
   const [defaultBalanceInput, setDefaultBalanceInput] = useState(siteSettings?.defaultStartingBalance?.toString() || '500000');
   const [defaultSongPriceInput, setDefaultSongPriceInput] = useState(siteSettings?.defaultSongPrice?.toString() || '20000');
   const [minListenDurationInput, setMinListenDurationInput] = useState(siteSettings?.minListenDurationSeconds?.toString() || '5');
+  const [dailyCheckInRewardInput, setDailyCheckInRewardInput] = useState((siteSettings?.dailyCheckInReward ?? 10000).toString());
+  const [holidayCheckInBonusInput, setHolidayCheckInBonusInput] = useState((siteSettings?.holidayCheckInBonus ?? 10000).toString());
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [settingsSuccessMsg, setSettingsSuccessMsg] = useState<string | null>(null);
   const [settingsErrorMsg, setSettingsErrorMsg] = useState<string | null>(null);
@@ -101,6 +103,8 @@ export const AdminPageView: React.FC = () => {
       setDefaultBalanceInput((siteSettings.defaultStartingBalance ?? 500000).toString());
       setDefaultSongPriceInput((siteSettings.defaultSongPrice ?? 20000).toString());
       setMinListenDurationInput((siteSettings.minListenDurationSeconds ?? 5).toString());
+      setDailyCheckInRewardInput((siteSettings.dailyCheckInReward ?? 10000).toString());
+      setHolidayCheckInBonusInput((siteSettings.holidayCheckInBonus ?? 10000).toString());
     }
   }, [siteSettings]);
 
@@ -118,8 +122,10 @@ export const AdminPageView: React.FC = () => {
         defaultStartingBalance: Math.max(0, parseInt(defaultBalanceInput, 10) || 500000),
         defaultSongPrice: Math.max(0, parseInt(defaultSongPriceInput, 10) || 20000),
         minListenDurationSeconds: Math.max(1, parseInt(minListenDurationInput, 10) || 5),
+        dailyCheckInReward: Math.max(1000, parseInt(dailyCheckInRewardInput, 10) || 10000),
+        holidayCheckInBonus: Math.max(0, parseInt(holidayCheckInBonusInput, 10) || 10000),
       });
-      setSettingsSuccessMsg('Đã lưu cấu hình website thành công! Tên web, slogan bên dưới logo, ảnh logo, favicon và tiền mặc định đã được cập nhật đồng bộ.');
+      setSettingsSuccessMsg('Đã lưu cấu hình website thành công! Tên web, slogan, logo, tiền mặc định và thưởng điểm danh đã được cập nhật đồng bộ.');
     } catch (err: any) {
       console.error(err);
       setSettingsErrorMsg(
@@ -1553,6 +1559,15 @@ service cloud.firestore {
             incoming().balance >= 0 &&
             incoming().purchasedSongIds is list &&
             incoming().purchasedSongIds.size() >= existing().purchasedSongIds.size()
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastCheckInDate', 'checkInStreak']) &&
+            incoming().role == existing().role &&
+            incoming().lastCheckInDate is string &&
+            incoming().lastCheckInDate != existing().get('lastCheckInDate', '') &&
+            incoming().balance is number &&
+            incoming().balance >= existing().balance &&
+            incoming().balance <= existing().balance + 200000
           )
         )
       );
@@ -1582,6 +1597,7 @@ service cloud.firestore {
     match /artist_bios/{artistId} { allow read: if true; allow write: if isAdmin(); }
     match /song_reports/{reportId} { allow create: if true; allow read, update, delete: if isAdmin(); }
     match /weekly_plays/{weekKey} { allow read: if true; allow write: if isSignedIn(); }
+    match /users/{userId} { allow read, write: if isOwner(userId) || isAdmin(); }
     match /system/{docId} { allow read, write: if isSignedIn(); }
   }
 }`;
@@ -1628,10 +1644,10 @@ service cloud.firestore {
                   members: {
                     ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
                     ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
-                    "$userId": {
-                      ".read": "auth != null && (auth.uid === $userId || root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
-                      ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || (auth.uid === $userId && (!data.exists() ? (newData.child('role').val() === 'user' && newData.child('balance').val() <= 500000) : (newData.child('role').val() === data.child('role').val() && (!newData.child('balance').exists() || newData.child('balance').val() <= data.child('balance').val())))))"
-                    }
+                      "$userId": {
+                        ".read": "auth != null && (auth.uid === $userId || root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
+                        ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || (auth.uid === $userId && (!data.exists() ? (newData.child('role').val() === 'user' && newData.child('balance').val() <= 500000) : (newData.child('role').val() === data.child('role').val() && (!newData.child('balance').exists() || newData.child('balance').val() <= data.child('balance').val() || (newData.child('lastCheckInDate').isString() && newData.child('lastCheckInDate').val() !== data.child('lastCheckInDate').val() && newData.child('balance').val() <= data.child('balance').val() + 200000))))))"
+                      }
                   },
                   purchases: {
                     ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
@@ -2311,6 +2327,42 @@ service firebase.storage {
                     Hiện tại: {minListenDurationInput || 5} giây (chống spam lượt nghe BXH)
                   </p>
                 </div>
+
+                {/* Daily check-in base reward */}
+                <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-1.5">
+                  <label className="block text-xs font-bold text-white/80">
+                    Thưởng điểm danh cơ bản mỗi ngày (VNĐ)
+                  </label>
+                  <input
+                    type="number"
+                    min="1000"
+                    step="1000"
+                    value={dailyCheckInRewardInput}
+                    onChange={(e) => setDailyCheckInRewardInput(e.target.value)}
+                    className="w-full bg-black/40 border border-white/15 rounded-xl px-3.5 py-2.5 font-mono text-amber-300 font-bold text-sm focus:outline-none focus:border-[#9b4de0]"
+                  />
+                  <p className="text-[10px] text-white/40">
+                    Mỗi ngày nhận cơ bản {Number(dailyCheckInRewardInput || 10000).toLocaleString('vi-VN')} đ (+ thưởng chuỗi)
+                  </p>
+                </div>
+
+                {/* Holiday check-in extra bonus */}
+                <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-1.5 md:col-span-2">
+                  <label className="block text-xs font-bold text-white/80">
+                    Tiền thưởng thêm vào Ngày Lễ Việt Nam (VNĐ)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="5000"
+                    value={holidayCheckInBonusInput}
+                    onChange={(e) => setHolidayCheckInBonusInput(e.target.value)}
+                    className="w-full bg-black/40 border border-white/15 rounded-xl px-3.5 py-2.5 font-mono text-rose-300 font-bold text-sm focus:outline-none focus:border-[#9b4de0]"
+                  />
+                  <p className="text-[10px] text-white/40">
+                    Ngày lễ thường (8/3, 20/10, 20/11, Noel, Trung Thu...): +{Number(holidayCheckInBonusInput || 10000).toLocaleString('vi-VN')} đ · Đại lễ (Tết Nguyên Đán, Giỗ Tổ 10/3 ÂL, 30/4-1/5, 2/9): x2 (+{(Number(holidayCheckInBonusInput || 10000) * 2).toLocaleString('vi-VN')} đ)
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -2326,6 +2378,8 @@ service firebase.storage {
                   setDefaultBalanceInput('500000');
                   setDefaultSongPriceInput('20000');
                   setMinListenDurationInput('5');
+                  setDailyCheckInRewardInput('10000');
+                  setHolidayCheckInBonusInput('10000');
                 }}
                 className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-white/70 hover:text-white font-bold text-xs transition-colors cursor-pointer"
               >

@@ -6,6 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
+import {
+  calculateDailyCheckInReward,
+  getUpcomingHolidays,
+  getVietnamDateParts,
+  getYesterdayVietnamKey,
+} from './src/utils/vietnamHolidays';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -81,6 +87,8 @@ interface MemberRecord {
   crossfadeDuration?: number;
   preferredAudioFormat?: 'MP3' | 'WAV';
   role?: 'admin' | 'user';
+  lastCheckInDate?: string;
+  checkInStreak?: number;
   createdAt?: string;
 }
 
@@ -1609,6 +1617,7 @@ async function startServer() {
         'POST /api/v1/auth/refresh',
         'GET|PATCH /api/v1/me',
         'GET|PATCH /api/v1/me/settings',
+        'GET|POST /api/v1/me/checkin',
         'POST /api/v1/me/likes (song & album)',
         'POST /api/v1/me/album-likes',
         'GET|POST /api/v1/me/blocks & DELETE /api/v1/me/blocks/:songId',
@@ -2094,6 +2103,182 @@ async function startServer() {
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi lưu cài đặt cá nhân.' });
+    }
+  });
+
+  publicRouter.get('/me/checkin', requireUserAuth, async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const user = req.userContext!;
+      const [checkInRes, settings] = await Promise.all([
+        fetchRtdbJson<Record<string, any>>(`users/${user.uid}/daily_checkin`, user.idToken),
+        fetchCachedRtdb<{ dailyCheckInReward?: number; holidayCheckInBonus?: number }>('site_settings', 15000),
+      ]);
+
+      const now = new Date();
+      const todayVn = getVietnamDateParts(now);
+      const yesterdayKey = getYesterdayVietnamKey(now);
+      const state = checkInRes.ok && checkInRes.data ? checkInRes.data : {};
+
+      const lastDate = state.lastCheckInDate || user.member?.lastCheckInDate || null;
+      const savedStreak = Number(state.streak ?? user.member?.checkInStreak ?? 0);
+      const checkedInToday = lastDate === todayVn.dateKey;
+      const effectiveStreak =
+        checkedInToday || lastDate === yesterdayKey ? savedStreak : 0;
+      const nextStreak = checkedInToday ? effectiveStreak : effectiveStreak + 1;
+
+      const rewardOpts = {
+        baseReward: settings?.dailyCheckInReward ?? 10000,
+        holidayBonus: settings?.holidayCheckInBonus ?? 10000,
+      };
+      const preview = calculateDailyCheckInReward(now, nextStreak, rewardOpts);
+      const upcomingHolidays = getUpcomingHolidays(now, 75, 4, {
+        holidayBonus: rewardOpts.holidayBonus,
+      });
+
+      const pendingSync = Math.max(0, Number(state.pendingWalletSyncAmount ?? 0));
+
+      res.json({
+        success: true,
+        data: {
+          today: todayVn,
+          checkedInToday,
+          lastCheckInDate: lastDate,
+          streak: effectiveStreak,
+          nextStreak,
+          totalCheckIns: Number(state.totalCheckIns ?? 0),
+          totalEarned: Number(state.totalEarned ?? 0),
+          balance: user.balance + pendingSync,
+          rewardPreview: preview,
+          upcomingHolidays,
+          history: Array.isArray(state.history) ? state.history : [],
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Lỗi tải thông tin điểm danh.' });
+    }
+  });
+
+  publicRouter.post('/me/checkin', requireUserAuth, async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const user = req.userContext!;
+      const [checkInRes, settings] = await Promise.all([
+        fetchRtdbJson<Record<string, any>>(`users/${user.uid}/daily_checkin`, user.idToken),
+        fetchCachedRtdb<{ dailyCheckInReward?: number; holidayCheckInBonus?: number }>('site_settings', 15000),
+      ]);
+
+      const now = new Date();
+      const todayVn = getVietnamDateParts(now);
+      const yesterdayKey = getYesterdayVietnamKey(now);
+      const existing = checkInRes.ok && checkInRes.data ? checkInRes.data : {};
+
+      const lastDate = existing.lastCheckInDate || user.member?.lastCheckInDate || '';
+      if (lastDate === todayVn.dateKey) {
+        res.status(409).json({
+          success: false,
+          error: 'Hôm nay bạn đã điểm danh rồi. Hãy quay lại vào ngày mai nhé!',
+        });
+        return;
+      }
+
+      const prevStreak = Number(existing.streak ?? user.member?.checkInStreak ?? 0);
+      const newStreak = lastDate === yesterdayKey ? prevStreak + 1 : 1;
+      const breakdown = calculateDailyCheckInReward(now, newStreak, {
+        baseReward: settings?.dailyCheckInReward ?? 10000,
+        holidayBonus: settings?.holidayCheckInBonus ?? 10000,
+      });
+
+      const prevPending = Math.max(0, Number(existing.pendingWalletSyncAmount ?? 0));
+      const totalToSyncToMember = prevPending + breakdown.totalAmount;
+      const memberSynced = await writeRtdbJson(
+        `members/${user.uid}`,
+        {
+          balance: user.balance + totalToSyncToMember,
+          lastCheckInDate: todayVn.dateKey,
+          checkInStreak: newStreak,
+        },
+        user.idToken,
+        'PATCH'
+      );
+
+      if (!memberSynced) {
+        await writeRtdbJson(
+          `members/${user.uid}`,
+          {
+            lastCheckInDate: todayVn.dateKey,
+            checkInStreak: newStreak,
+          },
+          user.idToken,
+          'PATCH'
+        );
+      }
+
+      const newPending = memberSynced ? 0 : totalToSyncToMember;
+      const newRecord = {
+        dateKey: todayVn.dateKey,
+        date: todayVn.dateKey,
+        displayDate: todayVn.displayDate,
+        lunarLabel: breakdown.holiday.lunarLabel,
+        holidayName: breakdown.holiday.name,
+        isHoliday: breakdown.holiday.isHoliday,
+        isMajorHoliday: breakdown.holiday.isMajorHoliday,
+        streak: newStreak,
+        streakDay: newStreak,
+        baseAmount: breakdown.baseAmount,
+        streakBonus: breakdown.streakBonus,
+        holidayBonus: breakdown.holidayBonus,
+        totalAmount: breakdown.totalAmount,
+        claimedAt: now.toISOString(),
+      };
+
+      const prevHistory = Array.isArray(existing.history) ? existing.history : [];
+      const prevClaimed = Array.isArray(existing.claimedDates) ? existing.claimedDates : [];
+      const nextClaimedDates = Array.from(
+        new Set([...prevClaimed.filter((d: unknown) => typeof d === 'string'), todayVn.dateKey])
+      )
+        .sort()
+        .slice(-45);
+      const nextHistory = [
+        newRecord,
+        ...prevHistory.filter((h: any) => (h?.dateKey || h?.date) !== todayVn.dateKey),
+      ].slice(0, 45);
+
+      const nextState = {
+        lastCheckInDate: todayVn.dateKey,
+        streak: newStreak,
+        totalCheckIns: Math.max(Number(existing.totalCheckIns ?? prevHistory.length) + 1, nextClaimedDates.length),
+        totalEarned: Number(existing.totalEarned ?? 0) + breakdown.totalAmount,
+        pendingWalletSyncAmount: newPending,
+        claimedDates: nextClaimedDates,
+        history: nextHistory,
+        updatedAt: Date.now(),
+      };
+
+      const saved = await writeRtdbJson(
+        `users/${user.uid}/daily_checkin`,
+        nextState,
+        user.idToken,
+        'PUT'
+      );
+      if (!saved) {
+        res.status(500).json({ success: false, error: 'Không thể lưu lịch sử điểm danh.' });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: breakdown.holiday.name
+          ? `Điểm danh ${breakdown.holiday.name} thành công (+${breakdown.totalAmount.toLocaleString('vi-VN')}đ)!`
+          : `Điểm danh ngày thứ ${newStreak} thành công (+${breakdown.totalAmount.toLocaleString('vi-VN')}đ)!`,
+        data: {
+          record: newRecord,
+          streak: newStreak,
+          balance: user.balance + totalToSyncToMember,
+          memberSynced,
+          state: nextState,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Lỗi điểm danh hằng ngày.' });
     }
   });
 

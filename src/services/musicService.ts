@@ -1,7 +1,7 @@
-import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo } from 'firebase/database';
+import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo, limitToLast } from 'firebase/database';
 import { doc, getDoc, setDoc, getDocs, collection, deleteDoc, query as fsQuery, where } from 'firebase/firestore';
 import { rtdb, db, auth } from './firebase';
-import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ChatMessage, ArtistBio } from '../types/music';
+import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ChatMessage, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
 
 // Recursively strips all undefined properties from objects/arrays so Firebase never throws "value argument contains undefined"
 export function cleanForFirebase<T = any>(obj: any): T {
@@ -93,6 +93,168 @@ export function sanitizeForFirestore<T = any>(obj: T, maxBytes = 850000): T {
     }
   }
   return out as T;
+}
+
+export function normalizeDailyCheckInState(raw: any): DailyCheckInState | null {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const rawHistory = Array.isArray(raw.history) ? raw.history : [];
+  const historyMap = new Map<string, DailyCheckInRecord>();
+
+  for (const entry of rawHistory) {
+    if (!entry || typeof entry !== 'object') continue;
+    const dateKey =
+      typeof entry.dateKey === 'string' && entry.dateKey
+        ? entry.dateKey
+        : typeof entry.date === 'string' && entry.date
+        ? entry.date
+        : '';
+    if (!dateKey) continue;
+
+    const holidayName =
+      typeof entry.holidayName === 'string' && entry.holidayName.trim()
+        ? entry.holidayName.trim()
+        : null;
+    const holidayBonus = Number(entry.holidayBonus ?? 0) || 0;
+    historyMap.set(dateKey, {
+      dateKey,
+      lunarLabel: typeof entry.lunarLabel === 'string' ? entry.lunarLabel : '',
+      holidayName,
+      isHoliday: Boolean(entry.isHoliday || holidayName || holidayBonus > 0),
+      isMajorHoliday: Boolean(entry.isMajorHoliday),
+      streak: Math.max(1, Number(entry.streak ?? entry.streakDay ?? 1) || 1),
+      baseAmount: Number(entry.baseAmount ?? 0) || 0,
+      streakBonus: Number(entry.streakBonus ?? 0) || 0,
+      holidayBonus,
+      totalAmount: Number(entry.totalAmount ?? 0) || 0,
+      claimedAt: typeof entry.claimedAt === 'string' ? entry.claimedAt : new Date().toISOString(),
+    });
+  }
+
+  const history = Array.from(historyMap.values()).sort((x, y) =>
+    y.dateKey.localeCompare(x.dateKey)
+  );
+
+  const dateSet = new Set<string>();
+  if (Array.isArray(raw.claimedDates)) {
+    for (const d of raw.claimedDates) {
+      if (typeof d === 'string' && d.trim()) dateSet.add(d.trim());
+    }
+  }
+  for (const h of history) {
+    dateSet.add(h.dateKey);
+  }
+  const rawLastDate = typeof raw.lastCheckInDate === 'string' ? raw.lastCheckInDate.trim() : '';
+  if (rawLastDate) {
+    dateSet.add(rawLastDate);
+  }
+
+  const claimedDates = Array.from(dateSet).sort().slice(-45);
+  const latestClaimed = claimedDates.length > 0 ? claimedDates[claimedDates.length - 1] : '';
+  const lastCheckInDate =
+    rawLastDate && rawLastDate >= latestClaimed ? rawLastDate : latestClaimed;
+
+  let parsedUpdatedAt = 0;
+  if (typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)) {
+    parsedUpdatedAt = raw.updatedAt;
+  } else if (typeof raw.updatedAt === 'string') {
+    const t = Date.parse(raw.updatedAt);
+    parsedUpdatedAt = Number.isFinite(t) ? t : Date.now();
+  }
+
+  const streakFromHistory = history.find((h) => h.dateKey === lastCheckInDate)?.streak ?? 0;
+  const streak = Math.max(Number(raw.streak ?? 0) || 0, streakFromHistory);
+
+  return {
+    lastCheckInDate,
+    streak,
+    totalCheckIns: Math.max(Number(raw.totalCheckIns ?? 0) || 0, history.length, claimedDates.length > 0 ? 1 : 0),
+    totalEarned: Math.max(
+      Number(raw.totalEarned ?? 0) || 0,
+      history.reduce((sum, h) => sum + (h.totalAmount || 0), 0)
+    ),
+    pendingWalletSyncAmount: Math.max(0, Number(raw.pendingWalletSyncAmount ?? 0) || 0),
+    claimedDates,
+    history: history.slice(0, 45),
+    updatedAt: parsedUpdatedAt,
+  };
+}
+
+export function mergeDailyCheckInStates(
+  a: DailyCheckInState | null,
+  b: DailyCheckInState | null,
+  memberFallback?: { lastCheckInDate?: string; checkInStreak?: number }
+): DailyCheckInState {
+  const normA = a ? normalizeDailyCheckInState(a) : null;
+  const normB = b ? normalizeDailyCheckInState(b) : null;
+  const memberDate =
+    typeof memberFallback?.lastCheckInDate === 'string' ? memberFallback.lastCheckInDate.trim() : '';
+  const memberStreak = Math.max(0, Number(memberFallback?.checkInStreak ?? 0) || 0);
+
+  const historyMap = new Map<string, DailyCheckInRecord>();
+  for (const h of normA?.history || []) historyMap.set(h.dateKey, h);
+  for (const h of normB?.history || []) {
+    if (!historyMap.has(h.dateKey)) historyMap.set(h.dateKey, h);
+  }
+  const mergedHistory = Array.from(historyMap.values())
+    .sort((x, y) => y.dateKey.localeCompare(x.dateKey))
+    .slice(0, 45);
+
+  const dateSet = new Set<string>([
+    ...(normA?.claimedDates || []),
+    ...(normB?.claimedDates || []),
+    ...(normA?.lastCheckInDate ? [normA.lastCheckInDate] : []),
+    ...(normB?.lastCheckInDate ? [normB.lastCheckInDate] : []),
+    ...(memberDate ? [memberDate] : []),
+    ...mergedHistory.map((h) => h.dateKey),
+  ]);
+  const claimedDates = Array.from(dateSet).filter(Boolean).sort().slice(-45);
+  const lastCheckInDate = claimedDates.length > 0 ? claimedDates[claimedDates.length - 1] : '';
+
+  // Choose primary source with newer lastCheckInDate (or newer updatedAt on tie)
+  const aDate = normA?.lastCheckInDate || '';
+  const bDate = normB?.lastCheckInDate || '';
+  const primary =
+    aDate !== bDate
+      ? aDate > bDate
+        ? normA
+        : normB
+      : (normA?.updatedAt || 0) >= (normB?.updatedAt || 0)
+      ? normA
+      : normB;
+
+  const historyStreakForLast =
+    mergedHistory.find((h) => h.dateKey === lastCheckInDate)?.streak || 0;
+  let streak = primary?.streak || 0;
+  if (lastCheckInDate && memberDate === lastCheckInDate) {
+    streak = Math.max(streak, memberStreak);
+  } else if (lastCheckInDate && memberDate > aDate && memberDate > bDate) {
+    streak = memberStreak;
+  }
+  streak = Math.max(streak, historyStreakForLast);
+
+  const totalCheckIns = Math.max(
+    normA?.totalCheckIns || 0,
+    normB?.totalCheckIns || 0,
+    mergedHistory.length,
+    claimedDates.length
+  );
+  const totalEarned = Math.max(
+    normA?.totalEarned || 0,
+    normB?.totalEarned || 0,
+    mergedHistory.reduce((sum, h) => sum + (h.totalAmount || 0), 0)
+  );
+
+  return {
+    lastCheckInDate,
+    streak,
+    totalCheckIns,
+    totalEarned,
+    pendingWalletSyncAmount: primary?.pendingWalletSyncAmount || 0,
+    claimedDates,
+    history: mergedHistory,
+    updatedAt: Math.max(normA?.updatedAt || 0, normB?.updatedAt || 0),
+  };
 }
 
 export function sanitizeSong(raw: any, idFallback: string): Song {
@@ -199,9 +361,10 @@ export function sanitizeAlbum(raw: any, idFallback: string): ExclusiveAlbum {
 }
 
 export const MusicService = {
-  // Subscribe to real-time song updates from Firebase RTDB
+  // Subscribe to real-time song updates from Firebase RTDB (falls back to Firestore if RTDB empty)
   subscribeToSongs(onUpdate: (songs: Song[]) => void): () => void {
     try {
+      let didFallback = false;
       const songsRef = ref(rtdb, 'songs');
       return onValue(
         songsRef,
@@ -211,9 +374,11 @@ export const MusicService = {
             const songsArray: Song[] = Object.entries(data)
               .filter(([_, val]: [string, any]) => val && (val.title || val.demoUrl || val.mp3_128Url || val.mp3Url || val.wavUrl))
               .map(([key, val]: [string, any]) => sanitizeSong(val, key));
-            // Sort by stt or id
             songsArray.sort((a, b) => (a.stt || 0) - (b.stt || 0));
             onUpdate(songsArray);
+          } else if (!didFallback) {
+            didFallback = true;
+            this.fetchSongs().then(onUpdate).catch(() => {});
           }
         },
         (err: any) => {
@@ -624,23 +789,15 @@ export const MusicService = {
 
   async fetchMemberByUid(uid: string): Promise<AppUser | null> {
     if (!uid) return null;
-    let rtdbMember: AppUser | null = null;
-    let fsMember: AppUser | null = null;
+    const [rtdbRes, fsRes] = await Promise.allSettled([
+      get(ref(rtdb, `members/${uid}`)),
+      getDoc(doc(db, 'members', uid)),
+    ]);
 
-    try {
-      const snap = await get(ref(rtdb, `members/${uid}`));
-      if (snap.exists()) {
-        rtdbMember = snap.val();
-      }
-    } catch (e) {}
-
-    try {
-      const { getDoc } = await import('firebase/firestore');
-      const docSnap = await getDoc(doc(db, 'members', uid));
-      if (docSnap.exists()) {
-        fsMember = docSnap.data() as AppUser;
-      }
-    } catch (e) {}
+    const rtdbMember: AppUser | null =
+      rtdbRes.status === 'fulfilled' && rtdbRes.value.exists() ? (rtdbRes.value.val() as AppUser) : null;
+    const fsMember: AppUser | null =
+      fsRes.status === 'fulfilled' && fsRes.value.exists() ? (fsRes.value.data() as AppUser) : null;
 
     if (!rtdbMember && !fsMember) return null;
 
@@ -672,42 +829,29 @@ export const MusicService = {
     let latestUpdatedAt = 0;
     let hasRemoteData = false;
 
-    try {
-      const snap = await get(ref(rtdb, `users/${uid}/liked_songs`));
-      if (snap.exists()) {
-        const val = snap.val();
-        if (val && Array.isArray(val.likedSongIds)) {
-          hasRemoteData = true;
-          val.likedSongIds.forEach((id: any) => typeof id === 'string' && allIds.add(id));
-          if (typeof val.updatedAt === 'number' && val.updatedAt > latestUpdatedAt) {
-            latestUpdatedAt = val.updatedAt;
-          }
-        }
-      }
-    } catch (e) {}
+    const [usersSnapRes, membersSnapRes] = await Promise.allSettled([
+      get(ref(rtdb, `users/${uid}/liked_songs`)),
+      get(ref(rtdb, `members/${uid}/likedSongIds`)),
+    ]);
 
-    try {
-      const snap = await get(ref(rtdb, `members/${uid}/likedSongIds`));
-      if (snap.exists()) {
-        const val = snap.val();
-        if (Array.isArray(val)) {
-          hasRemoteData = true;
-          val.forEach((id: any) => typeof id === 'string' && allIds.add(id));
+    if (usersSnapRes.status === 'fulfilled' && usersSnapRes.value.exists()) {
+      const val = usersSnapRes.value.val();
+      if (val && Array.isArray(val.likedSongIds)) {
+        hasRemoteData = true;
+        val.likedSongIds.forEach((id: any) => typeof id === 'string' && allIds.add(id));
+        if (typeof val.updatedAt === 'number' && val.updatedAt > latestUpdatedAt) {
+          latestUpdatedAt = val.updatedAt;
         }
       }
-    } catch (e) {}
+    }
 
-    try {
-      const { getDoc } = await import('firebase/firestore');
-      const docSnap = await getDoc(doc(db, 'members', uid));
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        if (data && Array.isArray(data.likedSongIds)) {
-          hasRemoteData = true;
-          data.likedSongIds.forEach((id: any) => typeof id === 'string' && allIds.add(id));
-        }
+    if (membersSnapRes.status === 'fulfilled' && membersSnapRes.value.exists()) {
+      const val = membersSnapRes.value.val();
+      if (Array.isArray(val)) {
+        hasRemoteData = true;
+        val.forEach((id: any) => typeof id === 'string' && allIds.add(id));
       }
-    } catch (e) {}
+    }
 
     if (!hasRemoteData) return null;
     return { ids: Array.from(allIds), updatedAt: latestUpdatedAt };
@@ -716,22 +860,147 @@ export const MusicService = {
   async fetchLikedAlbums(uid: string): Promise<string[]> {
     if (!uid) return [];
     const allIds = new Set<string>();
-    try {
-      const snap = await get(ref(rtdb, `users/${uid}/liked_albums`));
-      if (snap.exists()) {
-        const val = snap.val();
-        if (val && Array.isArray(val.likedAlbumIds)) {
-          val.likedAlbumIds.forEach((id: any) => typeof id === 'string' && allIds.add(id));
-        }
+    const [usersRes, membersRes] = await Promise.allSettled([
+      get(ref(rtdb, `users/${uid}/liked_albums`)),
+      get(ref(rtdb, `members/${uid}/likedAlbumIds`)),
+    ]);
+    if (usersRes.status === 'fulfilled' && usersRes.value.exists()) {
+      const val = usersRes.value.val();
+      if (val && Array.isArray(val.likedAlbumIds)) {
+        val.likedAlbumIds.forEach((id: any) => typeof id === 'string' && allIds.add(id));
       }
-    } catch (e) {}
-    try {
-      const snap = await get(ref(rtdb, `members/${uid}/likedAlbumIds`));
-      if (snap.exists() && Array.isArray(snap.val())) {
-        snap.val().forEach((id: any) => typeof id === 'string' && allIds.add(id));
-      }
-    } catch (e) {}
+    }
+    if (membersRes.status === 'fulfilled' && membersRes.value.exists() && Array.isArray(membersRes.value.val())) {
+      membersRes.value.val().forEach((id: any) => typeof id === 'string' && allIds.add(id));
+    }
     return Array.from(allIds);
+  },
+
+  async fetchDailyCheckIn(uid: string): Promise<DailyCheckInState | null> {
+    if (!uid) return null;
+    const [rtdbRes, fsUserRes] = await Promise.allSettled([
+      get(ref(rtdb, `users/${uid}/daily_checkin`)),
+      getDoc(doc(db, 'users', uid)),
+    ]);
+
+    const rtdbRaw =
+      rtdbRes.status === 'fulfilled' && rtdbRes.value.exists() ? rtdbRes.value.val() : null;
+    const fsRaw =
+      fsUserRes.status === 'fulfilled' && fsUserRes.value.exists()
+        ? fsUserRes.value.data()?.dailyCheckIn || null
+        : null;
+
+    const rtdbNorm = normalizeDailyCheckInState(rtdbRaw);
+    const fsNorm = normalizeDailyCheckInState(fsRaw);
+
+    if (!rtdbNorm && !fsNorm) return null;
+    return mergeDailyCheckInStates(rtdbNorm, fsNorm);
+  },
+
+  subscribeToDailyCheckIn(uid: string, onUpdate: (state: DailyCheckInState) => void): () => void {
+    if (!uid) return () => {};
+    try {
+      const checkInRef = ref(rtdb, `users/${uid}/daily_checkin`);
+      return onValue(
+        checkInRef,
+        (snapshot: any) => {
+          if (snapshot.exists()) {
+            const normalized = normalizeDailyCheckInState(snapshot.val());
+            if (normalized) {
+              onUpdate(normalized);
+            }
+          }
+        },
+        (err: any) => {
+          const isPermDenied =
+            err?.message?.toLowerCase().includes('permission') || err?.code === 'PERMISSION_DENIED';
+          if (!isPermDenied) {
+            console.warn('subscribeToDailyCheckIn notice:', err);
+          }
+        }
+      );
+    } catch {
+      return () => {};
+    }
+  },
+
+  async saveDailyCheckIn(
+    uid: string,
+    state: DailyCheckInState
+  ): Promise<{ success: boolean; rtdbOk: boolean; firestoreOk: boolean; error?: string }> {
+    if (!uid) return { success: false, rtdbOk: false, firestoreOk: false, error: 'Chưa đăng nhập' };
+    const payload = cleanForFirebase({
+      ...state,
+      updatedAt: Date.now(),
+    });
+
+    const [rtdbRes, fsRes] = await Promise.allSettled([
+      set(ref(rtdb, `users/${uid}/daily_checkin`), payload),
+      setDoc(
+        doc(db, 'users', uid),
+        { dailyCheckIn: payload, updatedAt: Date.now() },
+        { merge: true }
+      ),
+    ]);
+
+    const rtdbOk = rtdbRes.status === 'fulfilled';
+    const firestoreOk = fsRes.status === 'fulfilled';
+
+    if (!rtdbOk && !firestoreOk) {
+      const rtdbErr =
+        rtdbRes.status === 'rejected' ? (rtdbRes.reason as any)?.message || String(rtdbRes.reason) : '';
+      const fsErr =
+        fsRes.status === 'rejected' ? (fsRes.reason as any)?.message || String(fsRes.reason) : '';
+      console.error('saveDailyCheckIn failed on Firebase:', { rtdbErr, fsErr });
+      return {
+        success: false,
+        rtdbOk: false,
+        firestoreOk: false,
+        error: rtdbErr || fsErr || 'Lỗi ghi dữ liệu lên Firebase',
+      };
+    }
+
+    return { success: true, rtdbOk, firestoreOk };
+  },
+
+  async tryUpdateMemberCheckInWallet(
+    uid: string,
+    payload: { balance: number; lastCheckInDate: string; checkInStreak: number }
+  ): Promise<boolean> {
+    if (!uid) return false;
+    let rtdbOk = false;
+    try {
+      await update(ref(rtdb, `members/${uid}`), cleanForFirebase(payload));
+      rtdbOk = true;
+    } catch {
+      rtdbOk = false;
+      // Fallback: even if live RTDB rules still block balance increase for non-admins,
+      // persist lastCheckInDate & checkInStreak directly onto members/${uid}
+      try {
+        await update(
+          ref(rtdb, `members/${uid}`),
+          cleanForFirebase({
+            lastCheckInDate: payload.lastCheckInDate,
+            checkInStreak: payload.checkInStreak,
+          })
+        );
+      } catch {}
+    }
+    try {
+      await setDoc(doc(db, 'members', uid), cleanForFirebase(payload), { merge: true });
+    } catch {
+      try {
+        await setDoc(
+          doc(db, 'members', uid),
+          cleanForFirebase({
+            lastCheckInDate: payload.lastCheckInDate,
+            checkInStreak: payload.checkInStreak,
+          }),
+          { merge: true }
+        );
+      } catch {}
+    }
+    return rtdbOk;
   },
 
   subscribeToUserProfile(uid: string, onUpdate: (member: Partial<AppUser>) => void): () => void {
@@ -1080,12 +1349,16 @@ export const MusicService = {
 
   subscribeToVouchers(onUpdate: (vouchers: Voucher[]) => void): () => void {
     try {
+      let didFallback = false;
       return onValue(
         ref(rtdb, 'vouchers'),
         (snapshot: any) => {
           if (snapshot.exists()) {
             const data = snapshot.val() || {};
             onUpdate(Object.values(data).filter(Boolean) as Voucher[]);
+          } else if (!didFallback) {
+            didFallback = true;
+            this.fetchVouchers().then(onUpdate).catch(() => {});
           }
         },
         () => {}
@@ -1510,11 +1783,19 @@ export const MusicService = {
 
   subscribeToSiteSettings(onUpdate: (settings: SiteSettings) => void): () => void {
     try {
+      let didFallback = false;
       return onValue(
         ref(rtdb, 'site_settings'),
         (snapshot: any) => {
           if (snapshot.exists() && snapshot.val()) {
             onUpdate(snapshot.val());
+          } else if (!didFallback) {
+            didFallback = true;
+            getDoc(doc(db, 'site_settings', 'global'))
+              .then((fsSnap) => {
+                if (fsSnap.exists()) onUpdate(fsSnap.data() as SiteSettings);
+              })
+              .catch(() => {});
           }
         },
         () => {}
@@ -1728,6 +2009,7 @@ export const MusicService = {
 
   subscribeToExclusiveAlbums(onUpdate: (albums: ExclusiveAlbum[]) => void): () => void {
     try {
+      let didFallback = false;
       const albumsRef = ref(rtdb, 'exclusive_albums');
       return onValue(
         albumsRef,
@@ -1746,6 +2028,9 @@ export const MusicService = {
             }
             const albums = rawList.map((a: any, idx: number) => sanitizeAlbum(a, a?.id || `alb-${idx}`));
             onUpdate(albums);
+          } else if (!didFallback) {
+            didFallback = true;
+            this.fetchExclusiveAlbums().then(onUpdate).catch(() => {});
           }
         },
         (err: any) => {
@@ -1763,8 +2048,8 @@ export const MusicService = {
   // -------------------------------------------------------------
   async fetchChatMessages(): Promise<ChatMessage[]> {
     try {
-      const dbRef = ref(rtdb);
-      const snapshot = await get(child(dbRef, 'chat_messages'));
+      const chatQuery = rtdbQuery(ref(rtdb, 'chat_messages'), limitToLast(60));
+      const snapshot = await get(chatQuery);
       if (snapshot.exists()) {
         const val = snapshot.val();
         let list: ChatMessage[] = [];
@@ -1788,8 +2073,16 @@ export const MusicService = {
 
   async sendChatMessage(msg: Omit<ChatMessage, 'id'>): Promise<ChatMessage> {
     const id = 'chat-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
+    let safeAvatar = msg.userAvatar;
+    if (typeof safeAvatar === 'string' && safeAvatar.startsWith('data:image/') && safeAvatar.length > 45000) {
+      safeAvatar = await compressImageDataUrl(safeAvatar, 96, 0.72);
+      if (safeAvatar.length > 60000) {
+        safeAvatar = undefined;
+      }
+    }
     const newMsg: ChatMessage = {
       ...msg,
+      userAvatar: safeAvatar,
       id,
       timestamp: msg.timestamp || Date.now(),
     };
@@ -1848,7 +2141,7 @@ export const MusicService = {
 
   subscribeToChatMessages(onUpdate: (messages: ChatMessage[]) => void): () => void {
     try {
-      const chatRef = ref(rtdb, 'chat_messages');
+      const chatRef = rtdbQuery(ref(rtdb, 'chat_messages'), limitToLast(60));
       return onValue(
         chatRef,
         (snapshot: any) => {
@@ -1870,6 +2163,8 @@ export const MusicService = {
             }
             uniqueList.sort((a, b) => a.timestamp - b.timestamp);
             onUpdate(uniqueList);
+          } else {
+            onUpdate(DEFAULT_CHAT_MESSAGES);
           }
         },
         () => {}
@@ -1919,6 +2214,7 @@ export const MusicService = {
 
   subscribeToArtistBios(onUpdate: (bios: ArtistBio[]) => void): () => void {
     try {
+      let didFallback = false;
       return onValue(
         ref(rtdb, 'artist_bios'),
         (snapshot: any) => {
@@ -1930,6 +2226,9 @@ export const MusicService = {
               ? (Object.values(val).filter(Boolean) as ArtistBio[])
               : [];
             if (list.length > 0) onUpdate(list);
+          } else if (!didFallback) {
+            didFallback = true;
+            this.fetchArtistBios().then(onUpdate).catch(() => {});
           }
         },
         () => {}

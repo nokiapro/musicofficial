@@ -11,6 +11,9 @@ import {
   Flame,
   User,
   Mic2,
+  CalendarCheck,
+  Sparkles,
+  CheckCircle2,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ActiveDesktopTab } from '../../types/music';
@@ -26,6 +29,11 @@ export const DesktopSidebar: React.FC = () => {
     setSelectedPlaylist,
     setSelectedArtistName,
     siteSettings,
+    dailyCheckInState,
+    hasCheckedInToday,
+    todayCheckInPreview,
+    nextStreakIfClaimToday,
+    setIsDailyCheckInModalOpen,
   } = useMusic();
 
   const brandName = (siteSettings?.siteName || '').trim();
@@ -152,6 +160,109 @@ export const DesktopSidebar: React.FC = () => {
               );
             })}
           </nav>
+        </div>
+
+        {/* Daily Check-In Sidebar Widget */}
+        <div className="px-3 pb-2.5 pt-1">
+          {(() => {
+            const completedInCycle = hasCheckedInToday
+              ? ((Math.max(1, dailyCheckInState.streak) - 1) % 7) + 1
+              : dailyCheckInState.lastCheckInDate && nextStreakIfClaimToday > 1
+              ? (nextStreakIfClaimToday - 1) % 7
+              : 0;
+            const isHoliday = todayCheckInPreview.holiday.isHoliday;
+
+            return (
+              <button
+                onClick={() => setIsDailyCheckInModalOpen(true)}
+                className={`w-full p-3 rounded-2xl border text-left transition-all cursor-pointer group relative overflow-hidden ${
+                  hasCheckedInToday
+                    ? 'bg-emerald-500/[0.09] hover:bg-emerald-500/[0.15] border-emerald-500/25'
+                    : isHoliday
+                    ? 'bg-gradient-to-br from-amber-500/20 via-rose-500/15 to-purple-500/15 hover:brightness-110 border-amber-400/40 shadow-[0_6px_20px_-6px_rgba(245,158,11,0.35)]'
+                    : 'bg-gradient-to-br from-amber-500/[0.14] via-purple-500/[0.08] to-white/[0.03] hover:border-amber-400/45 border-amber-400/25'
+                }`}
+                title={
+                  hasCheckedInToday
+                    ? 'Đã điểm danh hôm nay • Bấm để xem chi tiết & lịch ngày lễ'
+                    : `Điểm danh nhận +${todayCheckInPreview.totalAmount.toLocaleString('vi-VN')}đ vào ví`
+                }
+              >
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-sm transition-transform duration-150 group-hover:scale-105 ${
+                        hasCheckedInToday
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
+                          : 'bg-gradient-to-tr from-amber-500 to-rose-500 text-white'
+                      }`}
+                    >
+                      {hasCheckedInToday ? (
+                        <CheckCircle2 className="w-4.5 h-4.5" />
+                      ) : isHoliday ? (
+                        <Sparkles className="w-4.5 h-4.5" />
+                      ) : (
+                        <CalendarCheck className="w-4.5 h-4.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[12.5px] font-extrabold text-white truncate">
+                          {isHoliday && !hasCheckedInToday ? 'Điểm Danh Lễ' : 'Điểm Danh'}
+                        </span>
+                        {!hasCheckedInToday && (
+                          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                        )}
+                      </div>
+                      <p
+                        className={`text-[10.5px] font-semibold truncate mt-0.5 ${
+                          hasCheckedInToday ? 'text-emerald-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {hasCheckedInToday
+                          ? `Đã nhận • Chuỗi ${dailyCheckInState.streak || 1} ngày`
+                          : `+${todayCheckInPreview.totalAmount.toLocaleString('vi-VN')}đ${
+                              isHoliday && todayCheckInPreview.holiday.name
+                                ? ` • ${todayCheckInPreview.holiday.name}`
+                                : ''
+                            }`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`shrink-0 px-2 py-1 rounded-lg text-[9.5px] font-extrabold uppercase tracking-wider ${
+                      hasCheckedInToday
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
+                        : 'bg-amber-400 text-zinc-950 shadow-sm'
+                    }`}
+                  >
+                    {hasCheckedInToday ? 'Xong' : 'Nhận'}
+                  </span>
+                </div>
+
+                {/* Mini 7-day streak progress bar */}
+                <div className="mt-2.5 grid grid-cols-7 gap-1">
+                  {[1, 2, 3, 4, 5, 6, 7].map((step) => {
+                    const done = step <= completedInCycle;
+                    const isNext = !hasCheckedInToday && step === completedInCycle + 1;
+                    return (
+                      <div
+                        key={step}
+                        className={`h-1 rounded-full transition-all ${
+                          done
+                            ? 'bg-emerald-400'
+                            : isNext
+                            ? 'bg-amber-400 animate-pulse'
+                            : 'bg-white/15'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </button>
+            );
+          })()}
         </div>
 
         {/* User Card: giữ nguyên badge ADMIN bên phải căn giữa với chỉnh sửa tài khoản */}

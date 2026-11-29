@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, X, Settings, Palette, Waves, Clock, Disc3, MessageSquare, ListMusic, Mic2 } from 'lucide-react';
+import { Search, X, Settings, Palette, Waves, Clock, Disc3, MessageSquare, ListMusic, Mic2, CalendarCheck } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ThemeId } from '../../types/music';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
@@ -24,6 +24,9 @@ export const MobileTopBar: React.FC = () => {
     isPlaying,
     togglePlay,
     setIsMobileFullPlayerOpen,
+    hasCheckedInToday,
+    todayCheckInPreview,
+    setIsDailyCheckInModalOpen,
   } = useMusic();
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -116,6 +119,27 @@ export const MobileTopBar: React.FC = () => {
             </button>
           )}
         </div>
+
+        {/* Daily Check-In Compact Icon Button */}
+        <button
+          onClick={() => setIsDailyCheckInModalOpen(true)}
+          className={`relative w-8 h-8 rounded-full flex items-center justify-center border transition-all shrink-0 cursor-pointer active:scale-95 ${
+            hasCheckedInToday
+              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+              : 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+          }`}
+          title={
+            hasCheckedInToday
+              ? 'Đã điểm danh hôm nay'
+              : `Điểm danh nhận +${todayCheckInPreview.totalAmount.toLocaleString('vi-VN')}đ`
+          }
+          aria-label="Điểm danh hằng ngày"
+        >
+          <CalendarCheck className="w-4 h-4" />
+          {!hasCheckedInToday && (
+            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-rose-500 rounded-full border border-black animate-pulse" />
+          )}
+        </button>
 
         {/* Setting Button & Popover (Contains Theme, Crossfade, Sleep Timer like PC) */}
         <div className="relative shrink-0" ref={settingsRef}>
@@ -320,6 +344,21 @@ export const MobileTopBar: React.FC = () => {
         >
           <Mic2 className="w-3.5 h-3.5" />
           <span>Tiểu Sử Ca Sĩ</span>
+        </button>
+
+        <button
+          onClick={() => setIsDailyCheckInModalOpen(true)}
+          className={`relative flex items-center gap-1.5 px-3 py-1 rounded-full whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+            hasCheckedInToday
+              ? 'bg-emerald-500/20 border border-emerald-500/35 text-emerald-300'
+              : 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 border border-amber-400/45 text-amber-200'
+          }`}
+        >
+          <CalendarCheck className="w-3.5 h-3.5" />
+          <span>{hasCheckedInToday ? 'Đã điểm danh' : 'Điểm Danh'}</span>
+          {!hasCheckedInToday && (
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+          )}
         </button>
 
         {currentUser && (

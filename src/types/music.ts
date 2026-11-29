@@ -53,6 +53,8 @@ export interface AppUser {
   preferredAudioFormat?: AudioFormat;
   role: 'admin' | 'user';
   createdAt: string;
+  lastCheckInDate?: string;
+  checkInStreak?: number;
 }
 
 export type ThemeId =
@@ -190,6 +192,33 @@ export interface SiteSettings {
   defaultStartingBalance: number;
   defaultSongPrice: number;
   minListenDurationSeconds: number;
+  dailyCheckInReward?: number;
+  holidayCheckInBonus?: number;
+}
+
+export interface DailyCheckInRecord {
+  dateKey: string;
+  lunarLabel: string;
+  holidayName?: string | null;
+  isHoliday: boolean;
+  isMajorHoliday?: boolean;
+  streak: number;
+  baseAmount: number;
+  streakBonus: number;
+  holidayBonus: number;
+  totalAmount: number;
+  claimedAt: string;
+}
+
+export interface DailyCheckInState {
+  lastCheckInDate: string;
+  streak: number;
+  totalCheckIns: number;
+  totalEarned: number;
+  pendingWalletSyncAmount?: number;
+  claimedDates: string[];
+  history: DailyCheckInRecord[];
+  updatedAt?: number;
 }
 
 export interface Purchase {

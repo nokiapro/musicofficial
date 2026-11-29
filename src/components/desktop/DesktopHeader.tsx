@@ -248,7 +248,7 @@ export const DesktopHeader: React.FC = () => {
       </div>
 
       {/* Right: Login/Profile & Setting Gear Icon on the far right */}
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex items-center justify-end gap-2.5">
         {/* User Account / Login Button */}
         {currentUser ? (
           <div className="flex items-center gap-2.5">

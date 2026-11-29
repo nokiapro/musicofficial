@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ChatMessage, ArtistBio } from '../types/music';
+import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ChatMessage, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
 import { auth } from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
-import { MusicService } from '../services/musicService';
+import { MusicService, mergeDailyCheckInStates } from '../services/musicService';
+import { calculateDailyCheckInReward, CheckInRewardBreakdown, getVietnamDateParts, getYesterdayVietnamKey } from '../utils/vietnamHolidays';
 
 // Danh sách Super Admin toàn quyền vĩnh viễn
 // Bạn có thể thêm bất kỳ email nào vào mảng này để có toàn quyền như Admin chính!
@@ -221,11 +222,33 @@ interface MusicContextType {
   navigateToArtist: (artistName: string) => void;
   upsertArtistBio: (bio: ArtistBio) => Promise<void>;
   deleteArtistBio: (id: string) => Promise<void>;
+
+  // Daily Check-In (Điểm danh hằng ngày + thưởng ngày lễ)
+  dailyCheckInState: DailyCheckInState;
+  hasCheckedInToday: boolean;
+  isDailyCheckInModalOpen: boolean;
+  setIsDailyCheckInModalOpen: (open: boolean) => void;
+  isClaimingCheckIn: boolean;
+  todayCheckInPreview: CheckInRewardBreakdown;
+  nextStreakIfClaimToday: number;
+  claimDailyCheckIn: () => Promise<{ success: boolean; message: string; reward?: CheckInRewardBreakdown }>;
 }
 
 const MusicContext = createContext<MusicContextType | null>(null);
 
 const SITE_SETTINGS_CACHE_KEY = 'xuanken_site_settings_cache';
+const SONGS_CACHE_KEY = 'xuanken_public_songs_cache_v1';
+const ALBUMS_CACHE_KEY = 'xuanken_exclusive_albums_cache_v1';
+
+const EMPTY_CHECKIN_STATE: DailyCheckInState = {
+  lastCheckInDate: '',
+  streak: 0,
+  totalCheckIns: 0,
+  totalEarned: 0,
+  pendingWalletSyncAmount: 0,
+  claimedDates: [],
+  history: [],
+};
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: '',
@@ -235,6 +258,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   defaultStartingBalance: 500000,
   defaultSongPrice: 20000,
   minListenDurationSeconds: 5,
+  dailyCheckInReward: 10000,
+  holidayCheckInBonus: 10000,
 };
 
 const readCachedSiteSettings = (): SiteSettings => {
@@ -256,8 +281,48 @@ const writeCachedSiteSettings = (settings: SiteSettings) => {
   } catch (e) {}
 };
 
+const readCachedSongs = (): Song[] => {
+  try {
+    const raw = localStorage.getItem(SONGS_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+};
+
+const writeCachedSongs = (list: Song[]) => {
+  try {
+    // Strip protected 320/WAV urls in public localStorage cache
+    const lean = list.map(({ mp3Url, wavUrl, lrcRaw, lyrics, ...rest }) => ({
+      ...rest,
+      lyrics: [],
+      lrcRaw: '',
+    }));
+    localStorage.setItem(SONGS_CACHE_KEY, JSON.stringify(lean));
+  } catch (e) {}
+};
+
+const readCachedAlbums = (): ExclusiveAlbum[] => {
+  try {
+    const raw = localStorage.getItem(ALBUMS_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+};
+
+const writeCachedAlbums = (list: ExclusiveAlbum[]) => {
+  try {
+    localStorage.setItem(ALBUMS_CACHE_KEY, JSON.stringify(list));
+  } catch (e) {}
+};
+
 export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [songs, setSongs] = useState<Song[]>([]);
+  const [songs, setSongs] = useState<Song[]>(() => readCachedSongs());
   const songMastersRef = useRef<Record<string, { mp3Url?: string; wavUrl?: string }>>({});
   const [currentSong, setCurrentSong] = useState<Song | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -358,8 +423,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [activePlaylistSongs, setActivePlaylistSongs] = useState<Song[]>([]);
 
   // Exclusive / Curated Albums (Album Nhạc Hay - Strict Isolation)
-  const [exclusiveAlbums, setExclusiveAlbums] = useState<ExclusiveAlbum[]>([]);
+  const [exclusiveAlbums, setExclusiveAlbums] = useState<ExclusiveAlbum[]>(() => readCachedAlbums());
   const [selectedAlbum, setSelectedAlbum] = useState<ExclusiveAlbum | null>(null);
+
+  // Daily Check-In State
+  const [dailyCheckInState, setDailyCheckInState] = useState<DailyCheckInState>(EMPTY_CHECKIN_STATE);
+  const dailyCheckInRef = useRef<DailyCheckInState>(EMPTY_CHECKIN_STATE);
+  const memberBaseBalanceRef = useRef<number>(0);
+  const [isDailyCheckInModalOpen, setIsDailyCheckInModalOpen] = useState<boolean>(false);
+  const [isClaimingCheckIn, setIsClaimingCheckIn] = useState<boolean>(false);
 
   // Artist Biographies (Tiểu Sử Ca Sĩ)
   const [artistBios, setArtistBios] = useState<ArtistBio[]>([]);
@@ -511,23 +583,19 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [weeklyPlays, setWeeklyPlays] = useState<Record<string, number>>({});
 
-  // Fetch & subscribe to weekly plays from Firebase
+  // Subscribe to weekly plays from Firebase (onValue already emits initial value)
   useEffect(() => {
-    MusicService.fetchWeeklyPlays(currentWeekKey).then((plays) => {
-      if (plays && Object.keys(plays).length > 0) {
-        setWeeklyPlays(plays);
-      }
-    });
     const unsubWeekly = MusicService.subscribeToWeeklyPlays(currentWeekKey, (plays) => {
       if (plays) setWeeklyPlays(plays);
     });
     return () => unsubWeekly();
   }, [currentWeekKey]);
 
-  // Firebase Auth State Listener & Real-time Device Sync (100% Firebase, zero localStorage)
+  // Firebase Auth State Listener & Real-time Device Sync
   useEffect(() => {
     let unsubUserProfile: (() => void) | null = null;
     let unsubUserPlaylists: (() => void) | null = null;
+    let unsubDailyCheckIn: (() => void) | null = null;
 
     const cleanupUserSubs = () => {
       if (unsubUserProfile) {
@@ -538,32 +606,25 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         unsubUserPlaylists();
         unsubUserPlaylists = null;
       }
+      if (unsubDailyCheckIn) {
+        unsubDailyCheckIn();
+        unsubDailyCheckIn = null;
+      }
     };
 
     const unsubscribe = onAuthStateChanged(auth, async (fbUser: FirebaseUser | null) => {
       cleanupUserSubs();
       setIsAuthLoading(true);
       if (fbUser) {
-        const [allMembers, directMember, remoteLikedResult, remoteLikedAlbums, audioSettings] = await Promise.all([
-          MusicService.fetchMembers(),
+        const [directMember, remoteLikedResult, remoteLikedAlbums, audioSettings, loadedCheckIn] = await Promise.all([
           MusicService.fetchMemberByUid(fbUser.uid),
           MusicService.fetchLikedSongs(fbUser.uid),
           MusicService.fetchLikedAlbums(fbUser.uid),
           MusicService.fetchAudioSettings(fbUser.uid),
+          MusicService.fetchDailyCheckIn(fbUser.uid),
         ]);
 
-        let currentMember = allMembers.find((m) => m.uid === fbUser.uid || m.email === fbUser.email);
-        if (directMember) {
-          currentMember = currentMember
-            ? {
-                ...currentMember,
-                ...directMember,
-                purchasedSongIds: Array.from(new Set([...(currentMember.purchasedSongIds || []), ...(directMember.purchasedSongIds || [])])),
-                likedSongIds: Array.from(new Set([...(currentMember.likedSongIds || []), ...(directMember.likedSongIds || [])])),
-                likedAlbumIds: Array.from(new Set([...(currentMember.likedAlbumIds || []), ...(directMember.likedAlbumIds || [])])),
-              }
-            : directMember;
-        }
+        let currentMember = directMember;
 
         const userEmailClean = (fbUser.email || '').toLowerCase().trim();
         const isPrimaryAdmin = isSuperAdminEmail(userEmailClean);
@@ -582,22 +643,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             role: determinedRole,
             createdAt: new Date().toLocaleDateString('vi-VN'),
           };
-          const updated = [...allMembers, currentMember];
-          setMembers(updated);
           await MusicService.upsertMember(currentMember);
-        } else {
-          if (isPrimaryAdmin && currentMember.role !== 'admin') {
-            currentMember = {
-              ...currentMember,
-              role: 'admin',
-              email: fbUser.email || currentMember.email,
-            };
-            await MusicService.upsertMember(currentMember);
-          }
-          const mergedList = allMembers.some((m) => m.uid === currentMember!.uid)
-            ? allMembers.map((m) => (m.uid === currentMember!.uid ? currentMember! : m))
-            : [...allMembers, currentMember];
-          setMembers(mergedList);
+        } else if (isPrimaryAdmin && currentMember.role !== 'admin') {
+          currentMember = {
+            ...currentMember,
+            role: 'admin',
+            email: fbUser.email || currentMember.email,
+          };
+          await MusicService.upsertMember(currentMember);
         }
 
         const mergedLikes = Array.from(
@@ -618,8 +671,34 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           likedSongIds: mergedLikes,
           likedAlbumIds: mergedAlbumLikes,
         };
+
+        const resolvedCheckIn: DailyCheckInState = mergeDailyCheckInStates(
+          loadedCheckIn,
+          null,
+          {
+            lastCheckInDate: currentMember.lastCheckInDate,
+            checkInStreak: currentMember.checkInStreak,
+          }
+        );
+        dailyCheckInRef.current = resolvedCheckIn;
+        setDailyCheckInState(resolvedCheckIn);
+
+        if (
+          resolvedCheckIn.lastCheckInDate &&
+          (!currentMember.lastCheckInDate || resolvedCheckIn.lastCheckInDate > currentMember.lastCheckInDate)
+        ) {
+          currentMember = {
+            ...currentMember,
+            lastCheckInDate: resolvedCheckIn.lastCheckInDate,
+            checkInStreak: resolvedCheckIn.streak,
+          };
+        }
+
+        memberBaseBalanceRef.current = currentMember.balance ?? 0;
+        const effectiveBal = Math.max(0, memberBaseBalanceRef.current + (resolvedCheckIn.pendingWalletSyncAmount || 0));
+
         setCurrentUser(currentMember);
-        setUserBalance(currentMember.balance ?? 0);
+        setUserBalance(effectiveBal);
         setPurchasedSongIds(currentMember.purchasedSongIds || []);
         purchasedSongIdsRef.current = currentMember.purchasedSongIds || [];
         setBlockedSongIds(currentMember.blockedSongIds || []);
@@ -669,7 +748,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (!remote) return;
           setCurrentUser((prev) => (prev ? { ...prev, ...remote } : prev));
           if (typeof remote.balance === 'number') {
-            setUserBalance(remote.balance);
+            memberBaseBalanceRef.current = remote.balance;
+            setUserBalance(Math.max(0, remote.balance + (dailyCheckInRef.current.pendingWalletSyncAmount || 0)));
           }
           if (Array.isArray(remote.purchasedSongIds)) {
             setPurchasedSongIds(remote.purchasedSongIds);
@@ -694,8 +774,38 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             setCrossfadeDurationState(remote.crossfadeDuration);
             audioEngine.setCrossfadeDuration(remote.crossfadeDuration);
           }
+          if (remote.lastCheckInDate) {
+            const merged = mergeDailyCheckInStates(dailyCheckInRef.current, null, {
+              lastCheckInDate: remote.lastCheckInDate,
+              checkInStreak: remote.checkInStreak,
+            });
+            dailyCheckInRef.current = merged;
+            setDailyCheckInState(merged);
+          }
+        });
+
+        // Real-time listener for daily check-in state across devices & API
+        unsubDailyCheckIn = MusicService.subscribeToDailyCheckIn(fbUser.uid, (remoteCheckIn) => {
+          const merged = mergeDailyCheckInStates(dailyCheckInRef.current, remoteCheckIn);
+          dailyCheckInRef.current = merged;
+          setDailyCheckInState(merged);
+          setUserBalance(Math.max(0, memberBaseBalanceRef.current + (merged.pendingWalletSyncAmount || 0)));
+          if (merged.lastCheckInDate) {
+            setCurrentUser((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    lastCheckInDate: merged.lastCheckInDate,
+                    checkInStreak: merged.streak,
+                  }
+                : prev
+            );
+          }
         });
       } else {
+        memberBaseBalanceRef.current = 0;
+        dailyCheckInRef.current = EMPTY_CHECKIN_STATE;
+        setDailyCheckInState(EMPTY_CHECKIN_STATE);
         setCurrentUser(null);
         setUserBalance(0);
         setPurchasedSongIds([]);
@@ -705,6 +815,17 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setLikedAlbumIds([]);
         setPlaylists([]);
         setSelectedPlaylist(null);
+        // Fetch guest shared audio settings lazily only when logged out
+        MusicService.fetchAudioSettings(undefined).then((settings) => {
+          if (settings) {
+            if (settings.preferredFormat) setPreferredAudioFormatState(settings.preferredFormat);
+            if (settings.formatMap && Object.keys(settings.formatMap).length > 0) setSongFormatMap(settings.formatMap);
+            if (settings.crossfadeDuration !== undefined) {
+              setCrossfadeDurationState(settings.crossfadeDuration);
+              audioEngine.setCrossfadeDuration(settings.crossfadeDuration);
+            }
+          }
+        });
       }
       setIsAuthLoading(false);
     });
@@ -715,7 +836,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Fetch initial songs and attach global real-time Firebase listeners
+  // Attach global real-time Firebase listeners (single-pass subscriptions without duplicate initial get() calls)
   useEffect(() => {
     const mergeWithAuthorizedMasters = (list: Song[]) => {
       const masters = songMastersRef.current;
@@ -730,13 +851,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     };
 
-    MusicService.fetchSongs().then((loadedSongs) => {
-      const validSongs = mergeWithAuthorizedMasters(loadedSongs || []);
-      setSongs(validSongs);
-    });
-
     const unsubscribeRealtime = MusicService.subscribeToSongs((updatedSongs) => {
-      const list = mergeWithAuthorizedMasters(updatedSongs || []);
+      const raw = updatedSongs || [];
+      writeCachedSongs(raw);
+      const list = mergeWithAuthorizedMasters(raw);
       setSongs(list);
       setCurrentSong((cur) => {
         if (!cur) return null;
@@ -746,26 +864,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     });
 
-    MusicService.fetchVouchers().then((loadedVouchers) => {
-      setVouchers(loadedVouchers || []);
-    });
     const unsubscribeVouchers = MusicService.subscribeToVouchers((updatedVouchers) => {
       setVouchers(updatedVouchers || []);
-    });
-
-    MusicService.fetchAudioSettings(currentUser?.uid).then((settings) => {
-      if (settings) {
-        if (settings.preferredFormat) {
-          setPreferredAudioFormatState(settings.preferredFormat);
-        }
-        if (settings.formatMap && Object.keys(settings.formatMap).length > 0) {
-          setSongFormatMap(settings.formatMap);
-        }
-        if (settings.crossfadeDuration !== undefined) {
-          setCrossfadeDurationState(settings.crossfadeDuration);
-          audioEngine.setCrossfadeDuration(settings.crossfadeDuration);
-        }
-      }
     });
 
     const applySiteMeta = (merged: SiteSettings) => {
@@ -789,14 +889,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const initialCached = readCachedSiteSettings();
     applySiteMeta(initialCached);
 
-    MusicService.fetchSiteSettings().then((loaded) => {
-      if (loaded) {
-        const merged = { ...DEFAULT_SITE_SETTINGS, ...loaded };
-        setSiteSettings(merged);
-        writeCachedSiteSettings(merged);
-        applySiteMeta(merged);
-      }
-    });
     const unsubscribeSiteSettings = MusicService.subscribeToSiteSettings((loaded) => {
       const merged = { ...DEFAULT_SITE_SETTINGS, ...loaded };
       setSiteSettings(merged);
@@ -804,13 +896,9 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       applySiteMeta(merged);
     });
 
-    MusicService.fetchExclusiveAlbums().then((loadedAlbums) => {
-      const list = loadedAlbums || [];
-      setExclusiveAlbums(list);
-      exclusiveAlbumsRef.current = list;
-    });
     const unsubscribeAlbums = MusicService.subscribeToExclusiveAlbums((updatedAlbums) => {
       const list = updatedAlbums || [];
+      writeCachedAlbums(list);
       setExclusiveAlbums(list);
       exclusiveAlbumsRef.current = list;
       setSelectedAlbum((prev) => {
@@ -837,16 +925,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     });
 
-    MusicService.fetchChatMessages().then((loadedMsgs) => {
-      setChatMessages(loadedMsgs || []);
-    });
-    const unsubscribeChat = MusicService.subscribeToChatMessages((updatedMsgs) => {
-      setChatMessages(updatedMsgs || []);
-    });
-
-    MusicService.fetchArtistBios().then((loadedBios) => {
-      setArtistBios(loadedBios || []);
-    });
     const unsubscribeArtistBios = MusicService.subscribeToArtistBios((updatedBios) => {
       setArtistBios(updatedBios || []);
     });
@@ -856,7 +934,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubscribeVouchers();
       unsubscribeSiteSettings();
       unsubscribeAlbums();
-      unsubscribeChat();
       unsubscribeArtistBios();
     };
   }, []);
@@ -910,6 +987,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const logout = async () => {
     await signOut(auth);
+    memberBaseBalanceRef.current = 0;
+    dailyCheckInRef.current = EMPTY_CHECKIN_STATE;
+    setDailyCheckInState(EMPTY_CHECKIN_STATE);
+    setIsDailyCheckInModalOpen(false);
     setCurrentUser(null);
     setUserBalance(0);
     setPurchasedSongIds([]);
@@ -1880,19 +1961,36 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { success: false, message: 'Số dư không đủ. Vui lòng nạp thêm tiền!' };
     }
 
-    const newBalance = userBalance - priceToPay;
+    const pendingBefore = dailyCheckInRef.current.pendingWalletSyncAmount || 0;
+    const usedFromPending = Math.min(pendingBefore, priceToPay);
+    const remainingFromMember = priceToPay - usedFromPending;
+    const nextPending = Math.max(0, pendingBefore - usedFromPending);
+    const nextMemberBalance = Math.max(0, memberBaseBalanceRef.current - remainingFromMember);
+    memberBaseBalanceRef.current = nextMemberBalance;
+
+    const newBalance = nextMemberBalance + nextPending;
     const newPurchased = [...purchasedSongIds, song.id];
     setUserBalance(newBalance);
     setPurchasedSongIds(newPurchased);
 
     if (currentUser) {
+      if (usedFromPending > 0) {
+        const updatedCheckIn: DailyCheckInState = {
+          ...dailyCheckInRef.current,
+          pendingWalletSyncAmount: nextPending,
+        };
+        dailyCheckInRef.current = updatedCheckIn;
+        setDailyCheckInState(updatedCheckIn);
+        MusicService.saveDailyCheckIn(currentUser.uid, updatedCheckIn);
+      }
+
       const updatedUsedCodes = voucherCodeApplied
         ? Array.from(new Set([...(currentUser.usedVoucherCodes || []), voucherCodeApplied.trim().toUpperCase()]))
         : (currentUser.usedVoucherCodes || []);
 
       const updatedUser: AppUser = {
         ...currentUser,
-        balance: newBalance,
+        balance: nextMemberBalance,
         purchasedSongIds: newPurchased,
         usedVoucherCodes: updatedUsedCodes,
       };
@@ -1940,15 +2038,173 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const topUpBalance = (amount: number) => {
-    const newBal = userBalance + amount;
+    const nextMemberBal = memberBaseBalanceRef.current + amount;
+    memberBaseBalanceRef.current = nextMemberBal;
+    const newBal = nextMemberBal + (dailyCheckInRef.current.pendingWalletSyncAmount || 0);
     setUserBalance(newBal);
     if (currentUser) {
       const updatedUser: AppUser = {
         ...currentUser,
-        balance: newBal,
+        balance: nextMemberBal,
       };
       setCurrentUser(updatedUser);
       MusicService.upsertMember(updatedUser);
+    }
+  };
+
+  // Daily Check-In computation & claim action
+  const todayVnKey = getVietnamDateParts(new Date()).dateKey;
+  const yesterdayVnKey = getYesterdayVietnamKey(new Date());
+  const hasCheckedInToday = Boolean(
+    currentUser &&
+      (dailyCheckInState.lastCheckInDate === todayVnKey ||
+        dailyCheckInState.claimedDates.includes(todayVnKey))
+  );
+  const nextStreakIfClaimToday = hasCheckedInToday
+    ? Math.max(1, dailyCheckInState.streak)
+    : dailyCheckInState.lastCheckInDate === yesterdayVnKey
+    ? dailyCheckInState.streak + 1
+    : 1;
+
+  const todayCheckInPreview = calculateDailyCheckInReward(new Date(), nextStreakIfClaimToday, {
+    baseReward: siteSettings?.dailyCheckInReward ?? 10000,
+    holidayBonus: siteSettings?.holidayCheckInBonus ?? 10000,
+  });
+
+  const claimDailyCheckIn = async (): Promise<{
+    success: boolean;
+    message: string;
+    reward?: CheckInRewardBreakdown;
+  }> => {
+    if (!currentUser) {
+      setIsLoginModalOpen(true);
+      return { success: false, message: 'Vui lòng đăng nhập để điểm danh nhận tiền!' };
+    }
+    if (isClaimingCheckIn) {
+      return { success: false, message: 'Đang xử lý điểm danh...' };
+    }
+
+    const now = new Date();
+    const vnToday = getVietnamDateParts(now);
+    const vnYesterdayKey = getYesterdayVietnamKey(now);
+
+    setIsClaimingCheckIn(true);
+    try {
+      // Pull latest check-in snapshot from Firebase first to avoid cross-device overwrite or duplicate claim
+      let latestRemote: DailyCheckInState | null = null;
+      try {
+        latestRemote = await MusicService.fetchDailyCheckIn(currentUser.uid);
+      } catch {
+        latestRemote = null;
+      }
+
+      const currentCheckIn = mergeDailyCheckInStates(dailyCheckInRef.current, latestRemote, {
+        lastCheckInDate: currentUser.lastCheckInDate,
+        checkInStreak: currentUser.checkInStreak,
+      });
+      dailyCheckInRef.current = currentCheckIn;
+      setDailyCheckInState(currentCheckIn);
+
+      if (
+        currentCheckIn.lastCheckInDate === vnToday.dateKey ||
+        currentCheckIn.claimedDates.includes(vnToday.dateKey)
+      ) {
+        return {
+          success: false,
+          message: 'Hôm nay bạn đã điểm danh trên Firebase rồi. Hãy quay lại vào ngày mai nhé!',
+        };
+      }
+
+      const nextStreak =
+        currentCheckIn.lastCheckInDate === vnYesterdayKey ? currentCheckIn.streak + 1 : 1;
+      const breakdown = calculateDailyCheckInReward(now, nextStreak, {
+        baseReward: siteSettings?.dailyCheckInReward ?? 10000,
+        holidayBonus: siteSettings?.holidayCheckInBonus ?? 10000,
+      });
+
+      const record: DailyCheckInRecord = {
+        dateKey: vnToday.dateKey,
+        lunarLabel: breakdown.holiday.lunarLabel,
+        holidayName: breakdown.holiday.name,
+        isHoliday: breakdown.holiday.isHoliday,
+        isMajorHoliday: breakdown.holiday.isMajorHoliday,
+        streak: nextStreak,
+        baseAmount: breakdown.baseAmount,
+        streakBonus: breakdown.streakBonus,
+        holidayBonus: breakdown.holidayBonus,
+        totalAmount: breakdown.totalAmount,
+        claimedAt: now.toISOString(),
+      };
+
+      const pendingBefore = currentCheckIn.pendingWalletSyncAmount || 0;
+      const targetMemberBalance = memberBaseBalanceRef.current + pendingBefore + breakdown.totalAmount;
+
+      const syncedToMemberWallet = await MusicService.tryUpdateMemberCheckInWallet(currentUser.uid, {
+        balance: targetMemberBalance,
+        lastCheckInDate: vnToday.dateKey,
+        checkInStreak: nextStreak,
+      });
+
+      const nextPendingAmount = syncedToMemberWallet ? 0 : pendingBefore + breakdown.totalAmount;
+      const nextClaimedDates = Array.from(
+        new Set([...(currentCheckIn.claimedDates || []), vnToday.dateKey])
+      )
+        .sort()
+        .slice(-45);
+      const nextHistory = [
+        record,
+        ...(currentCheckIn.history || []).filter((h) => h.dateKey !== vnToday.dateKey),
+      ].slice(0, 45);
+
+      const nextCheckInState: DailyCheckInState = {
+        lastCheckInDate: vnToday.dateKey,
+        streak: nextStreak,
+        totalCheckIns: Math.max((currentCheckIn.totalCheckIns || 0) + 1, nextClaimedDates.length),
+        totalEarned: (currentCheckIn.totalEarned || 0) + breakdown.totalAmount,
+        pendingWalletSyncAmount: nextPendingAmount,
+        claimedDates: nextClaimedDates,
+        history: nextHistory,
+        updatedAt: Date.now(),
+      };
+
+      const saveRes = await MusicService.saveDailyCheckIn(currentUser.uid, nextCheckInState);
+      if (!saveRes.success && !syncedToMemberWallet) {
+        return {
+          success: false,
+          message:
+            'Chưa thể đồng bộ ngày điểm danh lên Firebase. Vui lòng kiểm tra kết nối mạng rồi thử lại!',
+        };
+      }
+
+      if (syncedToMemberWallet) {
+        memberBaseBalanceRef.current = targetMemberBalance;
+      }
+
+      dailyCheckInRef.current = nextCheckInState;
+      setDailyCheckInState(nextCheckInState);
+      setUserBalance(memberBaseBalanceRef.current + nextPendingAmount);
+      setCurrentUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              balance: memberBaseBalanceRef.current,
+              lastCheckInDate: vnToday.dateKey,
+              checkInStreak: nextStreak,
+            }
+          : prev
+      );
+
+      const holidayText = breakdown.holiday.isHoliday && breakdown.holiday.name
+        ? ` (Bao gồm thưởng ${breakdown.holiday.name}: +${breakdown.holidayBonus.toLocaleString('vi-VN')}đ)`
+        : '';
+
+      return {
+        success: true,
+        message: `Điểm danh ngày ${vnToday.displayDate} thành công & đã đồng bộ Firebase! Nhận +${breakdown.totalAmount.toLocaleString('vi-VN')}đ vào ví${holidayText}.`,
+        reward: breakdown,
+      };
+    } finally {
+      setIsClaimingCheckIn(false);
     }
   };
 
@@ -2815,9 +3071,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  // Re-fetch members whenever admin role or current user UID is established (Requirement 11)
+  // Fetch full members list ONLY when Admin actually opens the Admin panel (saves 2 roundtrips on startup)
   useEffect(() => {
-    if (isAdmin || currentUser?.uid) {
+    const isAdminTabActive = activeDesktopTab === 'admin' || activeMobileTab === 'admin';
+    if (isAdmin && isAdminTabActive) {
       MusicService.fetchMembers().then((loadedMembers) => {
         if (loadedMembers && loadedMembers.length > 0) {
           setMembers(loadedMembers);
@@ -2826,7 +3083,24 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       });
     }
-  }, [isAdmin, currentUser?.uid]);
+  }, [isAdmin, activeDesktopTab, activeMobileTab, currentUser?.uid]);
+
+  // Lazy-subscribe to Chat Box ONLY when user is logged in AND opens the Chat tab (avoids downloading large chat payloads on startup)
+  useEffect(() => {
+    const isChatOpen = Boolean(currentUser && (activeDesktopTab === 'chat' || activeMobileTab === 'chat'));
+    if (!isChatOpen) return;
+
+    const unsubChat = MusicService.subscribeToChatMessages((updatedMsgs) => {
+      setChatMessages(updatedMsgs || []);
+    });
+    MusicService.fetchBannedUsers().then((map) => {
+      if (map) setBannedMembers(map);
+    });
+
+    return () => {
+      unsubChat();
+    };
+  }, [currentUser?.uid, activeDesktopTab, activeMobileTab]);
 
   // -------------------------------------------------------------
   // Community Chat Box Methods (Requirement 9: Deduplicate to prevent double-message)
@@ -2871,13 +3145,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     await MusicService.togglePinChatMessage(id, isPinned);
     setChatMessages((prev) => prev.map((m) => (m.id === id ? { ...m, isPinned } : m)));
   };
-
-  // Load banned members on mount
-  useEffect(() => {
-    MusicService.fetchBannedUsers().then((map) => {
-      if (map) setBannedMembers(map);
-    });
-  }, []);
 
   const banChatMember = async (userId: string, userName: string, durationMinutes: number | null) => {
     await MusicService.banChatMember(userId, userName, durationMinutes);
@@ -3075,6 +3342,16 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         navigateToArtist,
         upsertArtistBio,
         deleteArtistBio,
+
+        // Daily Check-In
+        dailyCheckInState,
+        hasCheckedInToday,
+        isDailyCheckInModalOpen,
+        setIsDailyCheckInModalOpen,
+        isClaimingCheckIn,
+        todayCheckInPreview,
+        nextStreakIfClaimToday,
+        claimDailyCheckIn,
       }}
     >
       {children}

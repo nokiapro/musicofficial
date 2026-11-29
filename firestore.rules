@@ -110,6 +110,16 @@ service cloud.firestore {
             incoming().balance >= 0 &&
             incoming().purchasedSongIds is list &&
             incoming().purchasedSongIds.size() >= existing().purchasedSongIds.size()
+          ) ||
+          // Case C: Daily Check-In claim (new check-in date & bounded reward increment)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastCheckInDate', 'checkInStreak']) &&
+            incoming().role == existing().role &&
+            incoming().lastCheckInDate is string &&
+            incoming().lastCheckInDate != existing().get('lastCheckInDate', '') &&
+            incoming().balance is number &&
+            incoming().balance >= existing().balance &&
+            incoming().balance <= existing().balance + 200000
           )
         )
       );
@@ -185,6 +195,11 @@ service cloud.firestore {
     match /artist_bios/{artistId} {
       allow read: if true;
       allow write: if isAdmin();
+    }
+
+    // 11c. USER STATE & DAILY CHECK-IN BACKUP
+    match /users/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
     }
 
     // 12. SYSTEM CONNECTION PING

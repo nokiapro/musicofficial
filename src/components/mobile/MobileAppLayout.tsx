@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, Suspense, lazy } from 'react';
 import {
   Monitor,
   Smartphone,
@@ -22,18 +22,39 @@ import {
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { MobileTopBar } from './MobileTopBar';
-import { MobileProfileView } from './MobileProfileView';
-import { AdminPageView } from '../admin/AdminPageView';
 import { MobileBottomNav } from './MobileBottomNav';
 import { MobileMiniPlayer } from './MobileMiniPlayer';
-import { MobileFullPlayerModal } from './MobileFullPlayerModal';
 import { FloatingVinylDisc } from './FloatingVinylDisc';
-import { CuratedAlbumsView } from '../albums/CuratedAlbumsView';
-import { ChatBoxView } from '../chat/ChatBoxView';
-import { PlaylistDetailView } from '../playlist/PlaylistDetailView';
-import { ArtistBioPageView } from '../artists/ArtistBioPageView';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
+
+const MobileProfileView = lazy(() =>
+  import('./MobileProfileView').then((m) => ({ default: m.MobileProfileView }))
+);
+const AdminPageView = lazy(() =>
+  import('../admin/AdminPageView').then((m) => ({ default: m.AdminPageView }))
+);
+const MobileFullPlayerModal = lazy(() =>
+  import('./MobileFullPlayerModal').then((m) => ({ default: m.MobileFullPlayerModal }))
+);
+const CuratedAlbumsView = lazy(() =>
+  import('../albums/CuratedAlbumsView').then((m) => ({ default: m.CuratedAlbumsView }))
+);
+const ChatBoxView = lazy(() =>
+  import('../chat/ChatBoxView').then((m) => ({ default: m.ChatBoxView }))
+);
+const PlaylistDetailView = lazy(() =>
+  import('../playlist/PlaylistDetailView').then((m) => ({ default: m.PlaylistDetailView }))
+);
+const ArtistBioPageView = lazy(() =>
+  import('../artists/ArtistBioPageView').then((m) => ({ default: m.ArtistBioPageView }))
+);
+
+const MobileTabFallback: React.FC = () => (
+  <div className="py-16 flex items-center justify-center">
+    <div className="w-7 h-7 rounded-full border-2 border-white/15 border-t-[var(--color-accent)] animate-spin" />
+  </div>
+);
 
 export const MobileAppLayout: React.FC = () => {
   const {
@@ -1313,7 +1334,7 @@ export const MobileAppLayout: React.FC = () => {
             activeMobileTab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto no-scrollbar'
           }`}
         >
-          {renderTabContent()}
+          <Suspense fallback={<MobileTabFallback />}>{renderTabContent()}</Suspense>
         </main>
 
         {/* Mini Player: Hide bottom player when in chat box (Item 8) */}
@@ -1326,7 +1347,9 @@ export const MobileAppLayout: React.FC = () => {
         <MobileBottomNav />
 
         {/* Mobile Full Player */}
-        <MobileFullPlayerModal />
+        <Suspense fallback={null}>
+          <MobileFullPlayerModal />
+        </Suspense>
       </div>
     </div>
   );

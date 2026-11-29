@@ -14,6 +14,7 @@ import {
   Clock,
   Waves,
   AlertCircle,
+  CalendarCheck,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { compressImageDataUrl } from '../../services/musicService';
@@ -36,6 +37,10 @@ export const MobileProfileView: React.FC = () => {
     logout,
     updateUserProfile,
     siteSettings,
+    hasCheckedInToday,
+    todayCheckInPreview,
+    dailyCheckInState,
+    setIsDailyCheckInModalOpen,
   } = useMusic();
 
   const [displayNameInput, setDisplayNameInput] = useState(currentUser?.displayName || '');
@@ -212,6 +217,54 @@ export const MobileProfileView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ĐIỂM DANH HẰNG NGÀY (Hiển thị nổi bật trên Mobile Profile) */}
+      <div
+        onClick={() => setIsDailyCheckInModalOpen(true)}
+        className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer transition-all active:scale-99 ${
+          hasCheckedInToday
+            ? 'bg-emerald-500/10 border-emerald-500/30'
+            : todayCheckInPreview.holiday.isHoliday
+            ? 'bg-gradient-to-r from-amber-500/20 via-rose-500/15 to-purple-500/15 border-amber-400/45 shadow-lg'
+            : 'bg-gradient-to-r from-amber-500/15 to-purple-500/10 border-amber-400/30'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+              hasCheckedInToday
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'bg-gradient-to-tr from-amber-500 to-rose-500 text-white shadow'
+            }`}
+          >
+            <CalendarCheck className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-white flex items-center gap-1.5 flex-wrap">
+              <span>Điểm Danh Hằng Ngày</span>
+              {todayCheckInPreview.holiday.isHoliday && (
+                <span className="px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-200 text-[9px] font-black uppercase">
+                  NGÀY LỄ +{todayCheckInPreview.holidayBonus.toLocaleString('vi-VN')}đ
+                </span>
+              )}
+            </p>
+            <p className="text-[11px] text-white/65 truncate mt-0.5">
+              {hasCheckedInToday
+                ? `Đã nhận hôm nay · Chuỗi ${dailyCheckInState.streak || 1} ngày`
+                : `Nhận ngay +${todayCheckInPreview.totalAmount.toLocaleString('vi-VN')}đ vào ví`}
+            </p>
+          </div>
+        </div>
+        <span
+          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 ${
+            hasCheckedInToday
+              ? 'bg-emerald-500/20 text-emerald-300'
+              : 'bg-amber-500 text-black font-extrabold'
+          }`}
+        >
+          {hasCheckedInToday ? 'Đã nhận' : 'Nhận ngay'}
+        </span>
+      </div>
 
       {/* PHẦN CHỈNH SỬA THÔNG TIN: CHỈ HIỆN KHI ĐÃ ĐĂNG NHẬP */}
       {currentUser && (
