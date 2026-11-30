@@ -34,6 +34,8 @@ interface UseAutoScrollToSongOptions<T extends { id: string }> {
   manualTrigger?: number;
   /** Optional item count so async initial data load still scrolls once populated */
   itemCount?: number;
+  /** True when list uses cumulative infinite scroll (items 0 .. page*pageSize) */
+  cumulative?: boolean;
 }
 
 export function useAutoScrollToSong<T extends { id: string }>({
@@ -47,6 +49,7 @@ export function useAutoScrollToSong<T extends { id: string }>({
   onPageChange,
   manualTrigger = 0,
   itemCount,
+  cumulative = false,
 }: UseAutoScrollToSongOptions<T>) {
   const lastScrolledSignatureRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -57,12 +60,14 @@ export function useAutoScrollToSong<T extends { id: string }>({
     pageSize,
     currentPage,
     onPageChange,
+    cumulative,
   });
   latestRef.current = {
     paginatedList,
     pageSize,
     currentPage,
     onPageChange,
+    cumulative,
   };
 
   useEffect(() => {
@@ -100,6 +105,7 @@ export function useAutoScrollToSong<T extends { id: string }>({
       pageSize: size,
       currentPage: page,
       onPageChange: setPage,
+      cumulative: isCumulative,
     } = latestRef.current;
 
     if (list && setPage && size > 0) {
@@ -112,7 +118,8 @@ export function useAutoScrollToSong<T extends { id: string }>({
       const targetPage = Math.floor(idx / size) + 1;
       lastScrolledSignatureRef.current = signature;
 
-      if (page !== targetPage) {
+      const needsExpansion = isCumulative ? targetPage > page : page !== targetPage;
+      if (needsExpansion) {
         setPage(targetPage);
         if (timerRef.current !== null) window.clearTimeout(timerRef.current);
         timerRef.current = window.setTimeout(() => {

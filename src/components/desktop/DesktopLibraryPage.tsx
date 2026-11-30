@@ -16,6 +16,8 @@ import { useMusic } from '../../context/MusicContext';
 import { PlaylistDetailView } from '../playlist/PlaylistDetailView';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const DesktopLibraryPage: React.FC = () => {
   const {
@@ -48,10 +50,6 @@ export const DesktopLibraryPage: React.FC = () => {
   const [isPlayMenuOpen, setIsPlayMenuOpen] = useState(false);
   const playMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Requirement 21: 20 songs per page
-  const PAGE_SIZE = 20;
-  const [likedPage, setLikedPage] = useState(1);
-  const [purchasedPage, setPurchasedPage] = useState(1);
   const likedListRef = useRef<HTMLDivElement | null>(null);
   const purchasedListRef = useRef<HTMLDivElement | null>(null);
   const [scrollTrigger, setScrollTrigger] = useState(0);
@@ -79,21 +77,18 @@ export const DesktopLibraryPage: React.FC = () => {
   const likedSongs = librarySongPool.filter((s) => likedSongIds.includes(s.id));
   const purchasedSongs = songs.filter((s) => isSongPurchased(s.id));
 
-  const totalLikedPages = Math.max(1, Math.ceil(likedSongs.length / PAGE_SIZE));
-  useEffect(() => {
-    if (likedPage > totalLikedPages) {
-      setLikedPage(totalLikedPages);
-    }
-  }, [likedPage, totalLikedPages]);
-  const paginatedLikedSongs = likedSongs.slice((likedPage - 1) * PAGE_SIZE, likedPage * PAGE_SIZE);
-
-  const totalPurchasedPages = Math.max(1, Math.ceil(purchasedSongs.length / PAGE_SIZE));
-  useEffect(() => {
-    if (purchasedPage > totalPurchasedPages) {
-      setPurchasedPage(totalPurchasedPages);
-    }
-  }, [purchasedPage, totalPurchasedPages]);
-  const paginatedPurchasedSongs = purchasedSongs.slice((purchasedPage - 1) * PAGE_SIZE, purchasedPage * PAGE_SIZE);
+  const likedPagination = useInfinitePagination(likedSongs, {
+    pageSize: 10,
+    resetKey: `desktop-liked-${activeTab}`,
+  });
+  const playlistsPagination = useInfinitePagination(userPlaylists, {
+    pageSize: 10,
+    resetKey: `desktop-playlists-${activeTab}`,
+  });
+  const purchasedPagination = useInfinitePagination(purchasedSongs, {
+    pageSize: 10,
+    resetKey: `desktop-purchased-${activeTab}`,
+  });
 
   const librarySongs = likedSongs.length > 0 ? likedSongs : purchasedSongs.length > 0 ? purchasedSongs : songs;
 
@@ -103,9 +98,10 @@ export const DesktopLibraryPage: React.FC = () => {
     enabled: activeTab === 'liked',
     viewKey: 'desktop-library-liked',
     paginatedList: likedSongs,
-    pageSize: PAGE_SIZE,
-    currentPage: likedPage,
-    onPageChange: setLikedPage,
+    pageSize: likedPagination.pageSize,
+    currentPage: likedPagination.loadedPages,
+    onPageChange: likedPagination.ensurePage,
+    cumulative: true,
     manualTrigger: scrollTrigger,
   });
 
@@ -115,9 +111,10 @@ export const DesktopLibraryPage: React.FC = () => {
     enabled: activeTab === 'purchased',
     viewKey: 'desktop-library-purchased',
     paginatedList: purchasedSongs,
-    pageSize: PAGE_SIZE,
-    currentPage: purchasedPage,
-    onPageChange: setPurchasedPage,
+    pageSize: purchasedPagination.pageSize,
+    currentPage: purchasedPagination.loadedPages,
+    onPageChange: purchasedPagination.ensurePage,
+    cumulative: true,
     manualTrigger: scrollTrigger,
   });
 
@@ -282,7 +279,7 @@ export const DesktopLibraryPage: React.FC = () => {
                 <span className="w-24 text-center">Định dạng</span>
                 <span className="w-24 text-right">Hành động</span>
               </div>
-              {paginatedLikedSongs.map((song, idx) => {
+              {likedPagination.visibleItems.map((song, idx) => {
                 const isCurrent = currentSong?.id === song.id;
                 return (
                 <div
@@ -304,7 +301,7 @@ export const DesktopLibraryPage: React.FC = () => {
                   }`}
                 >
                   <span className="w-12 text-center text-xs text-white/45 group-hover:text-white font-bold font-mono tabular-nums">
-                    {(likedPage - 1) * PAGE_SIZE + idx + 1}
+                    {idx + 1}
                   </span>
                   <div className="flex-1 flex items-center gap-3.5 truncate pr-4">
                     <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-950/90 border border-white/10 shrink-0 relative shadow-md flex items-center justify-center">
@@ -361,44 +358,19 @@ export const DesktopLibraryPage: React.FC = () => {
                 );
               })}
 
-              {/* Pagination */}
-              {totalLikedPages > 1 && (
-                <div className="flex items-center justify-between pt-4 border-t border-white/[0.08] text-xs">
-                  <span className="text-white/45 tabular-nums">
-                    Trang {likedPage} / {totalLikedPages} ({likedSongs.length} bài)
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      disabled={likedPage === 1}
-                      onClick={() => setLikedPage((p) => Math.max(1, p - 1))}
-                      className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold transition-all cursor-pointer"
-                    >
-                      Trước
-                    </button>
-                    {Array.from({ length: totalLikedPages }, (_, i) => i + 1).map((pg) => (
-                      <button
-                        key={pg}
-                        onClick={() => setLikedPage(pg)}
-                        style={likedPage === pg ? { backgroundColor: 'var(--color-accent)' } : undefined}
-                        className={`w-8 h-8 rounded-xl font-bold tabular-nums transition-all cursor-pointer ${
-                          likedPage === pg
-                            ? 'text-white shadow'
-                            : 'bg-white/[0.06] hover:bg-white/10 text-white/60 hover:text-white'
-                        }`}
-                      >
-                        {pg}
-                      </button>
-                    ))}
-                    <button
-                      disabled={likedPage === totalLikedPages}
-                      onClick={() => setLikedPage((p) => Math.min(totalLikedPages, p + 1))}
-                      className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold transition-all cursor-pointer"
-                    >
-                      Sau
-                    </button>
-                  </div>
-                </div>
-              )}
+              <div className="glass-panel rounded-2xl overflow-hidden mt-3">
+                <InfiniteListFooter
+                  sentinelRef={likedPagination.sentinelRef}
+                  visibleCount={likedPagination.visibleCount}
+                  totalItems={likedPagination.totalItems}
+                  loadedPages={likedPagination.loadedPages}
+                  totalPages={likedPagination.totalPages}
+                  hasMore={likedPagination.hasMore}
+                  nextBatchSize={likedPagination.nextBatchSize}
+                  onLoadMore={likedPagination.loadMore}
+                  itemLabel="bài hát"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -489,7 +461,7 @@ export const DesktopLibraryPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
-                    {userPlaylists.map((pl, idx) => {
+                    {playlistsPagination.visibleItems.map((pl, idx) => {
                       const count = Array.isArray(pl.songIds) ? pl.songIds.length : 0;
                       return (
                         <tr key={pl.id} className="hover:bg-white/[0.04] transition-colors group">
@@ -576,6 +548,17 @@ export const DesktopLibraryPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              <InfiniteListFooter
+                sentinelRef={playlistsPagination.sentinelRef}
+                visibleCount={playlistsPagination.visibleCount}
+                totalItems={playlistsPagination.totalItems}
+                loadedPages={playlistsPagination.loadedPages}
+                totalPages={playlistsPagination.totalPages}
+                hasMore={playlistsPagination.hasMore}
+                nextBatchSize={playlistsPagination.nextBatchSize}
+                onLoadMore={playlistsPagination.loadMore}
+                itemLabel="playlist"
+              />
             </div>
           )}
         </div>
@@ -599,7 +582,7 @@ export const DesktopLibraryPage: React.FC = () => {
             </div>
           ) : (
             <div ref={purchasedListRef} className="space-y-1.5">
-              {paginatedPurchasedSongs.map((song, idx) => {
+              {purchasedPagination.visibleItems.map((song, idx) => {
                 const isCurrent = currentSong?.id === song.id;
                 return (
                 <div
@@ -621,7 +604,7 @@ export const DesktopLibraryPage: React.FC = () => {
                   }`}
                 >
                   <span className="w-10 text-center text-xs text-emerald-400 font-bold font-mono tabular-nums">
-                    #{(purchasedPage - 1) * PAGE_SIZE + idx + 1}
+                    #{idx + 1}
                   </span>
                   <div className="flex-1 flex items-center gap-3.5 truncate pr-4">
                     <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-950/90 border border-white/10 shrink-0 relative shadow-md flex items-center justify-center">
@@ -660,44 +643,19 @@ export const DesktopLibraryPage: React.FC = () => {
                 );
               })}
 
-              {/* Pagination */}
-              {totalPurchasedPages > 1 && (
-                <div className="flex items-center justify-between pt-4 border-t border-white/[0.08] text-xs">
-                  <span className="text-white/45 tabular-nums">
-                    Trang {purchasedPage} / {totalPurchasedPages} ({purchasedSongs.length} bài)
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      disabled={purchasedPage === 1}
-                      onClick={() => setPurchasedPage((p) => Math.max(1, p - 1))}
-                      className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold transition-all cursor-pointer"
-                    >
-                      Trước
-                    </button>
-                    {Array.from({ length: totalPurchasedPages }, (_, i) => i + 1).map((pg) => (
-                      <button
-                        key={pg}
-                        onClick={() => setPurchasedPage(pg)}
-                        style={purchasedPage === pg ? { backgroundColor: 'var(--color-accent)' } : undefined}
-                        className={`w-8 h-8 rounded-xl font-bold tabular-nums transition-all cursor-pointer ${
-                          purchasedPage === pg
-                            ? 'text-white shadow'
-                            : 'bg-white/[0.06] hover:bg-white/10 text-white/60 hover:text-white'
-                        }`}
-                      >
-                        {pg}
-                      </button>
-                    ))}
-                    <button
-                      disabled={purchasedPage === totalPurchasedPages}
-                      onClick={() => setPurchasedPage((p) => Math.min(totalPurchasedPages, p + 1))}
-                      className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold transition-all cursor-pointer"
-                    >
-                      Sau
-                    </button>
-                  </div>
-                </div>
-              )}
+              <div className="glass-panel rounded-2xl overflow-hidden mt-3">
+                <InfiniteListFooter
+                  sentinelRef={purchasedPagination.sentinelRef}
+                  visibleCount={purchasedPagination.visibleCount}
+                  totalItems={purchasedPagination.totalItems}
+                  loadedPages={purchasedPagination.loadedPages}
+                  totalPages={purchasedPagination.totalPages}
+                  hasMore={purchasedPagination.hasMore}
+                  nextBatchSize={purchasedPagination.nextBatchSize}
+                  onLoadMore={purchasedPagination.loadMore}
+                  itemLabel="bài hát"
+                />
+              </div>
             </div>
           )}
         </div>

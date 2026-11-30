@@ -723,6 +723,37 @@ function normalizeSiteSettingsResponse(raw: Record<string, unknown> | null) {
   };
 }
 
+function parsePaginationParams(
+  query: Record<string, unknown>,
+  defaultLimit = 10,
+  maxLimit = 200
+): { page: number; limit: number } {
+  const pageRaw = parseInt(String(query?.page || '1'), 10);
+  const limitRaw = parseInt(String(query?.limit || String(defaultLimit)), 10);
+  const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
+  const limit = Number.isFinite(limitRaw) && limitRaw >= 1 ? Math.min(maxLimit, limitRaw) : defaultLimit;
+  return { page, limit };
+}
+
+function paginateArray<T>(items: T[], page: number, limit: number) {
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const start = (page - 1) * limit;
+  const data = items.slice(start, start + limit);
+  const hasMore = page < totalPages;
+  return {
+    data,
+    meta: {
+      total,
+      page,
+      limit,
+      totalPages,
+      hasMore,
+      nextPage: hasMore ? page + 1 : null,
+    },
+  };
+}
+
 function sanitizeSongForUser(
   raw: RawSong,
   idFallback: string,
@@ -1675,7 +1706,7 @@ async function startServer() {
   publicRouter.get('/home', async (req: AuthenticatedApiRequest, res: Response) => {
     try {
       const user = req.userContext;
-      const limit = Math.min(30, Math.max(5, parseInt(String(req.query.limit || '12'), 10) || 12));
+      const { page, limit } = parsePaginationParams(req.query, 10, 100);
       const weekKey = getCurrentWeekKey();
 
       const [songs, albums, artists, settings, weeklyRaw, vouchersRaw] = await Promise.all([
@@ -1690,31 +1721,36 @@ async function startServer() {
       const blockedSet = new Set(user?.blockedSongIds || []);
       const visibleSongs = songs.filter((s) => !blockedSet.has(s.id));
 
-      const newReleases = [...visibleSongs]
-        .sort((a, b) => (b.stt ?? 0) - (a.stt ?? 0))
-        .slice(0, limit)
+      const alphabeticalSongsAll = [...visibleSongs]
+        .sort((a, b) => a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' }))
         .map((s) => toCompactSong(s));
+      const songsPaged = paginateArray(alphabeticalSongsAll, page, limit);
 
-      const topCharts = [...visibleSongs]
-        .sort((a, b) => b.playCount - a.playCount)
-        .slice(0, limit)
+      const newReleasesAll = [...visibleSongs]
+        .sort((a, b) => (b.stt ?? 0) - (a.stt ?? 0))
         .map((s) => toCompactSong(s));
+      const newReleasesPaged = paginateArray(newReleasesAll, page, limit);
+
+      const topChartsAll = [...visibleSongs]
+        .sort((a, b) => b.playCount - a.playCount)
+        .map((s) => toCompactSong(s));
+      const topChartsPaged = paginateArray(topChartsAll, page, limit);
 
       const weeklyMap = weeklyRaw && typeof weeklyRaw === 'object' ? weeklyRaw : {};
-      const weeklyTop = [...visibleSongs]
+      const weeklyTopAll = [...visibleSongs]
         .map((s) => ({
           ...toCompactSong(s),
           weeklyPlayCount: Number(weeklyMap[s.id] || 0),
         }))
-        .sort((a, b) => b.weeklyPlayCount - a.weeklyPlayCount || b.playCount - a.playCount)
-        .slice(0, limit);
+        .sort((a, b) => b.weeklyPlayCount - a.weeklyPlayCount || b.playCount - a.playCount);
+      const weeklyTopPaged = paginateArray(weeklyTopAll, page, limit);
 
-      const freeSongs = visibleSongs
+      const freeSongsAll = visibleSongs
         .filter((s) => !s.isPaid)
-        .slice(0, limit)
         .map((s) => toCompactSong(s));
+      const freeSongsPaged = paginateArray(freeSongsAll, page, limit);
 
-      const featuredAlbums = albums.slice(0, limit).map((a) => ({
+      const featuredAlbumsAll = albums.map((a) => ({
         id: a.id,
         title: a.title,
         artist: a.artist,
@@ -1725,6 +1761,9 @@ async function startServer() {
         trackCount: a.trackCount,
         isLiked: Boolean(user?.likedAlbumIds.includes(a.id)),
       }));
+      const featuredAlbumsPaged = paginateArray(featuredAlbumsAll, page, limit);
+
+      const artistsPaged = paginateArray(artists, page, limit);
 
       const voucherList: any[] = vouchersRaw
         ? Array.isArray(vouchersRaw)
@@ -1748,6 +1787,12 @@ async function startServer() {
         success: true,
         authenticated: Boolean(user),
         weekKey,
+        page,
+        limit,
+        total: songsPaged.meta.total,
+        totalPages: songsPaged.meta.totalPages,
+        hasMore: songsPaged.meta.hasMore,
+        nextPage: songsPaged.meta.nextPage,
         site: normalizeSiteSettingsResponse(settings) || {
           siteName: '',
           siteSlogan: '',
@@ -1766,14 +1811,33 @@ async function startServer() {
               role: user.isAdmin ? 'admin' : 'user',
             }
           : null,
+        songs: songsPaged.data,
         sections: {
-          featuredAlbums,
-          newReleases,
-          topCharts,
-          weeklyTop,
-          freeSongs,
-          artists: artists.slice(0, limit),
+          songs: songsPaged.data,
+          featuredAlbums: featuredAlbumsPaged.data,
+          newReleases: newReleasesPaged.data,
+          topCharts: topChartsPaged.data,
+          weeklyTop: weeklyTopPaged.data,
+          freeSongs: freeSongsPaged.data,
+          artists: artistsPaged.data,
           activeVouchers,
+        },
+        pagination: {
+          page,
+          limit,
+          total: songsPaged.meta.total,
+          totalPages: songsPaged.meta.totalPages,
+          hasMore: songsPaged.meta.hasMore,
+          nextPage: songsPaged.meta.nextPage,
+          sections: {
+            songs: songsPaged.meta,
+            featuredAlbums: featuredAlbumsPaged.meta,
+            newReleases: newReleasesPaged.meta,
+            topCharts: topChartsPaged.meta,
+            weeklyTop: weeklyTopPaged.meta,
+            freeSongs: freeSongsPaged.meta,
+            artists: artistsPaged.meta,
+          },
         },
       });
     } catch (err: any) {
@@ -1784,7 +1848,7 @@ async function startServer() {
   publicRouter.get('/search', async (req: AuthenticatedApiRequest, res: Response) => {
     try {
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-      const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
+      const { page, limit } = parsePaginationParams(req.query, 10, 100);
       const user = req.userContext;
 
       const [songs, albums, artists] = await Promise.all([
@@ -1794,7 +1858,7 @@ async function startServer() {
       ]);
 
       const blockedSet = new Set(user?.blockedSongIds || []);
-      const matchedSongs = songs
+      const allMatchedSongs = songs
         .filter((s) => !blockedSet.has(s.id))
         .filter((s) =>
           !q
@@ -1805,10 +1869,10 @@ async function startServer() {
               s.composer.toLowerCase().includes(q) ||
               s.genre.toLowerCase().includes(q)
         )
-        .slice(0, limit)
         .map((s) => toCompactSong(s));
+      const songsPaged = paginateArray(allMatchedSongs, page, limit);
 
-      const matchedAlbums = albums
+      const allMatchedAlbums = albums
         .filter((a) =>
           !q
             ? true
@@ -1816,7 +1880,6 @@ async function startServer() {
               a.artist.toLowerCase().includes(q) ||
               a.genre.toLowerCase().includes(q)
         )
-        .slice(0, limit)
         .map((a) => ({
           id: a.id,
           title: a.title,
@@ -1826,8 +1889,9 @@ async function startServer() {
           releaseYear: a.releaseYear,
           trackCount: a.trackCount,
         }));
+      const albumsPaged = paginateArray(allMatchedAlbums, page, limit);
 
-      const matchedAlbumTracks = q
+      const allMatchedAlbumTracks = q
         ? albums
             .flatMap((a) =>
               a.songs.map((track) => ({
@@ -1840,7 +1904,6 @@ async function startServer() {
                 !blockedSet.has(t.id) &&
                 (t.title.toLowerCase().includes(q) || t.artists.toLowerCase().includes(q))
             )
-            .slice(0, limit)
             .map((t) => ({
               id: t.id,
               albumId: t.albumId,
@@ -1856,30 +1919,50 @@ async function startServer() {
               mp3_128Url: t.mp3_128Url,
             }))
         : [];
+      const albumTracksPaged = paginateArray(allMatchedAlbumTracks, page, limit);
 
-      const matchedArtists = artists
-        .filter((art: any) =>
-          !q
-            ? true
-            : String(art?.name || '').toLowerCase().includes(q) ||
-              String(art?.realName || '').toLowerCase().includes(q)
-        )
-        .slice(0, limit);
+      const allMatchedArtists = artists.filter((art: any) =>
+        !q
+          ? true
+          : String(art?.name || '').toLowerCase().includes(q) ||
+            String(art?.realName || '').toLowerCase().includes(q)
+      );
+      const artistsPaged = paginateArray(allMatchedArtists, page, limit);
+
+      const hasMoreAny =
+        songsPaged.meta.hasMore ||
+        albumsPaged.meta.hasMore ||
+        albumTracksPaged.meta.hasMore ||
+        artistsPaged.meta.hasMore;
 
       res.json({
         success: true,
         query: q,
+        page,
+        limit,
+        hasMore: hasMoreAny,
+        nextPage: hasMoreAny ? page + 1 : null,
         data: {
-          songs: matchedSongs,
-          albums: matchedAlbums,
-          albumTracks: matchedAlbumTracks,
-          artists: matchedArtists,
+          songs: songsPaged.data,
+          albums: albumsPaged.data,
+          albumTracks: albumTracksPaged.data,
+          artists: artistsPaged.data,
         },
         totals: {
-          songs: matchedSongs.length,
-          albums: matchedAlbums.length,
-          albumTracks: matchedAlbumTracks.length,
-          artists: matchedArtists.length,
+          songs: allMatchedSongs.length,
+          albums: allMatchedAlbums.length,
+          albumTracks: allMatchedAlbumTracks.length,
+          artists: allMatchedArtists.length,
+        },
+        pagination: {
+          page,
+          limit,
+          hasMore: hasMoreAny,
+          nextPage: hasMoreAny ? page + 1 : null,
+          songs: songsPaged.meta,
+          albums: albumsPaged.meta,
+          albumTracks: albumTracksPaged.meta,
+          artists: artistsPaged.meta,
         },
       });
     } catch (err: any) {
@@ -2502,21 +2585,22 @@ async function startServer() {
         songs.sort((a, b) => a.title.localeCompare(b.title, 'vi'));
       }
 
-      const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
-      const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
-      const total = songs.length;
-      const start = (page - 1) * limit;
-      const items = songs.slice(start, start + limit).map((s) => toCompactSong(s, includeLinks));
+      const { page, limit } = parsePaginationParams(req.query, 10, 200);
+      const compactSongs = songs.map((s) => toCompactSong(s, includeLinks));
+      const paged = paginateArray(compactSongs, page, limit);
 
       res.json({
         success: true,
         authenticated: Boolean(user),
         userId: user?.uid || null,
-        total,
-        page,
-        limit,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
-        data: items,
+        total: paged.meta.total,
+        page: paged.meta.page,
+        limit: paged.meta.limit,
+        totalPages: paged.meta.totalPages,
+        hasMore: paged.meta.hasMore,
+        nextPage: paged.meta.nextPage,
+        pagination: paged.meta,
+        data: paged.data,
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi tải danh sách bài hát' });
@@ -3079,6 +3163,7 @@ async function startServer() {
   publicRouter.get('/purchases', requireUserAuth, async (req: AuthenticatedApiRequest, res: Response) => {
     try {
       const user = req.userContext!;
+      const { page, limit } = parsePaginationParams(req.query, 10, 200);
       const entRes = await fetchRtdbJson<Record<string, any>>(
         `user_purchases/${user.uid}`,
         user.idToken
@@ -3087,9 +3172,10 @@ async function startServer() {
         entRes.ok && entRes.data && typeof entRes.data === 'object'
           ? Object.values(entRes.data).filter(Boolean)
           : [];
+      const entitlementsPaged = paginateArray(entitlements, page, limit);
 
-      // Resolve detailed purchase records referenced by entitlements
-      const purchaseIds = entitlements
+      // Resolve detailed purchase records referenced by current page's entitlements
+      const purchaseIds = entitlementsPaged.data
         .map((e: any) => e?.purchaseId)
         .filter((pid: any): pid is string => typeof pid === 'string' && pid !== 'synced');
 
@@ -3105,7 +3191,14 @@ async function startServer() {
         uid: user.uid,
         balance: user.balance,
         purchasedSongIds: user.purchasedSongIds,
-        entitlements,
+        total: entitlementsPaged.meta.total,
+        page: entitlementsPaged.meta.page,
+        limit: entitlementsPaged.meta.limit,
+        totalPages: entitlementsPaged.meta.totalPages,
+        hasMore: entitlementsPaged.meta.hasMore,
+        nextPage: entitlementsPaged.meta.nextPage,
+        pagination: entitlementsPaged.meta,
+        entitlements: entitlementsPaged.data,
         purchases: detailList.filter(Boolean),
       });
     } catch (err: any) {
@@ -3128,18 +3221,20 @@ async function startServer() {
             a.genre.toLowerCase().includes(q)
         );
       }
-      const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
-      const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
-      const total = albums.length;
-      const items = albums.slice((page - 1) * limit, page * limit);
+      const { page, limit } = parsePaginationParams(req.query, 10, 100);
+      const paged = paginateArray(albums, page, limit);
 
       res.json({
         success: true,
         authenticated: Boolean(req.userContext),
-        total,
-        page,
-        limit,
-        data: items,
+        total: paged.meta.total,
+        page: paged.meta.page,
+        limit: paged.meta.limit,
+        totalPages: paged.meta.totalPages,
+        hasMore: paged.meta.hasMore,
+        nextPage: paged.meta.nextPage,
+        pagination: paged.meta,
+        data: paged.data,
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi tải danh sách album' });
@@ -3154,10 +3249,25 @@ async function startServer() {
         res.status(404).json({ success: false, error: 'Không tìm thấy album.' });
         return;
       }
+      const { page, limit } = parsePaginationParams(req.query, 10, 200);
+      const allSongs = Array.isArray(found.songs) ? found.songs : [];
+      const songsPaged = paginateArray(allSongs, page, limit);
+
       res.json({
         success: true,
         authenticated: Boolean(req.userContext),
-        data: found,
+        total: songsPaged.meta.total,
+        page: songsPaged.meta.page,
+        limit: songsPaged.meta.limit,
+        totalPages: songsPaged.meta.totalPages,
+        hasMore: songsPaged.meta.hasMore,
+        nextPage: songsPaged.meta.nextPage,
+        pagination: songsPaged.meta,
+        data: {
+          ...found,
+          trackCount: allSongs.length,
+          songs: songsPaged.data,
+        },
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi tải chi tiết album' });
@@ -3175,10 +3285,19 @@ async function startServer() {
             String(a?.realName || '').toLowerCase().includes(q)
         );
       }
+      const { page, limit } = parsePaginationParams(req.query, 10, 100);
+      const paged = paginateArray(artists, page, limit);
+
       res.json({
         success: true,
-        total: artists.length,
-        data: artists,
+        total: paged.meta.total,
+        page: paged.meta.page,
+        limit: paged.meta.limit,
+        totalPages: paged.meta.totalPages,
+        hasMore: paged.meta.hasMore,
+        nextPage: paged.meta.nextPage,
+        pagination: paged.meta,
+        data: paged.data,
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi tải danh sách nghệ sĩ' });
@@ -3199,6 +3318,7 @@ async function startServer() {
         return;
       }
       const includeLinks = req.query.includeLinks === '1' || req.query.includeLinks === 'true';
+      const { page, limit } = parsePaginationParams(req.query, 10, 200);
       const songs = await getAllSongsForUser(req.userContext);
       const artistNameLower = String((artist as any).name || '').toLowerCase();
       const artistSongs = songs
@@ -3209,12 +3329,21 @@ async function startServer() {
             .includes(artistNameLower)
         )
         .map((s) => toCompactSong(s, includeLinks));
+      const songsPaged = paginateArray(artistSongs, page, limit);
 
       res.json({
         success: true,
+        total: songsPaged.meta.total,
+        page: songsPaged.meta.page,
+        limit: songsPaged.meta.limit,
+        totalPages: songsPaged.meta.totalPages,
+        hasMore: songsPaged.meta.hasMore,
+        nextPage: songsPaged.meta.nextPage,
+        pagination: songsPaged.meta,
         data: {
           ...artist,
-          songs: artistSongs,
+          totalSongs: artistSongs.length,
+          songs: songsPaged.data,
         },
       });
     } catch (err: any) {
@@ -3224,7 +3353,7 @@ async function startServer() {
 
   publicRouter.get('/charts', async (req: AuthenticatedApiRequest, res: Response) => {
     try {
-      const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
+      const { page, limit } = parsePaginationParams(req.query, 10, 100);
       const includeLinks = req.query.includeLinks === '1' || req.query.includeLinks === 'true';
       const weekKey = getCurrentWeekKey();
 
@@ -3235,8 +3364,8 @@ async function startServer() {
 
       const topAllTime = [...songs]
         .sort((a, b) => b.playCount - a.playCount)
-        .slice(0, limit)
         .map((s) => toCompactSong(s, includeLinks));
+      const topPaged = paginateArray(topAllTime, page, limit);
 
       const weeklyMap = weekly && typeof weekly === 'object' ? weekly : {};
       const topWeekly = [...songs]
@@ -3244,15 +3373,31 @@ async function startServer() {
           ...toCompactSong(s, includeLinks),
           weeklyPlayCount: Number(weeklyMap[s.id] || 0),
         }))
-        .sort((a, b) => b.weeklyPlayCount - a.weeklyPlayCount || b.playCount - a.playCount)
-        .slice(0, limit);
+        .sort((a, b) => b.weeklyPlayCount - a.weeklyPlayCount || b.playCount - a.playCount);
+      const weeklyPaged = paginateArray(topWeekly, page, limit);
+
+      const hasMoreAny = topPaged.meta.hasMore || weeklyPaged.meta.hasMore;
 
       res.json({
         success: true,
         weekKey,
+        page,
+        limit,
+        total: topPaged.meta.total,
+        totalPages: topPaged.meta.totalPages,
+        hasMore: hasMoreAny,
+        nextPage: hasMoreAny ? page + 1 : null,
+        pagination: {
+          page,
+          limit,
+          hasMore: hasMoreAny,
+          nextPage: hasMoreAny ? page + 1 : null,
+          topSongs: topPaged.meta,
+          weeklyTopSongs: weeklyPaged.meta,
+        },
         data: {
-          topSongs: topAllTime,
-          weeklyTopSongs: topWeekly,
+          topSongs: topPaged.data,
+          weeklyTopSongs: weeklyPaged.data,
           weeklyPlays: weekly || null,
         },
       });
@@ -3273,6 +3418,11 @@ async function startServer() {
           success: true,
           authenticated: false,
           total: 0,
+          page: 1,
+          limit: 10,
+          totalPages: 1,
+          hasMore: false,
+          nextPage: null,
           data: [],
           message:
             'Playlist cá nhân là dữ liệu riêng tư theo tài khoản. Vui lòng truyền x-user-token (hoặc Bearer idToken cùng x-api-key) để xem danh sách playlist của tài khoản đang đăng nhập.',
@@ -3280,6 +3430,7 @@ async function startServer() {
         return;
       }
 
+      const { page, limit } = parsePaginationParams(req.query, 10, 100);
       const includeAllAsAdmin = user.isAdmin && req.query.scope === 'all';
       const playlistsRes = includeAllAsAdmin
         ? await fetchRtdbJson<Record<string, any> | any[]>('playlists', user.idToken)
@@ -3308,12 +3459,14 @@ async function startServer() {
         songIds: Array.isArray(p.songIds) ? p.songIds : [],
       }));
 
+      const paged = paginateArray(formatted, page, limit);
+
       const expandSongs =
         req.query.expand === 'songs' || req.query.expand === 'true' || req.query.expand === '1';
-      if (expandSongs && formatted.length > 0) {
+      if (expandSongs && paged.data.length > 0) {
         const allSongs = await getAllSongsForUser(user);
         const byId = new Map(allSongs.map((s) => [s.id, toCompactSong(s)]));
-        for (const pl of formatted) {
+        for (const pl of paged.data) {
           pl.songs = pl.songIds
             .map((sid: string) => byId.get(sid))
             .filter(Boolean);
@@ -3324,8 +3477,14 @@ async function startServer() {
         success: true,
         authenticated: true,
         userId: user.uid,
-        total: formatted.length,
-        data: formatted,
+        total: paged.meta.total,
+        page: paged.meta.page,
+        limit: paged.meta.limit,
+        totalPages: paged.meta.totalPages,
+        hasMore: paged.meta.hasMore,
+        nextPage: paged.meta.nextPage,
+        pagination: paged.meta,
+        data: paged.data,
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi tải danh sách playlist cá nhân' });
@@ -3362,16 +3521,27 @@ async function startServer() {
         return;
       }
 
+      const { page, limit } = parsePaginationParams(req.query, 10, 200);
       const songIds = Array.isArray(pl.songIds) ? pl.songIds : [];
       const allSongs = await getAllSongsForUser(req.userContext);
       const byId = new Map(allSongs.map((s) => [s.id, toCompactSong(s)]));
+      const resolvedSongs = songIds.map((sid: string) => byId.get(sid)).filter(Boolean);
+      const songsPaged = paginateArray(resolvedSongs, page, limit);
 
       res.json({
         success: true,
+        total: songsPaged.meta.total,
+        page: songsPaged.meta.page,
+        limit: songsPaged.meta.limit,
+        totalPages: songsPaged.meta.totalPages,
+        hasMore: songsPaged.meta.hasMore,
+        nextPage: songsPaged.meta.nextPage,
+        pagination: songsPaged.meta,
         data: {
           ...pl,
           songIds,
-          songs: songIds.map((sid: string) => byId.get(sid)).filter(Boolean),
+          totalSongs: resolvedSongs.length,
+          songs: songsPaged.data,
         },
       });
     } catch (err: any) {

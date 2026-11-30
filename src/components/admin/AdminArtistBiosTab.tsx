@@ -21,6 +21,8 @@ import { ArtistBio } from '../../types/music';
 import { DEFAULT_ARTIST_BIOS } from '../../services/musicService';
 import { formatArtistName } from '../../utils/artistUtils';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const AdminArtistBiosTab: React.FC = () => {
   const {
@@ -66,6 +68,11 @@ export const AdminArtistBiosTab: React.FC = () => {
     shouldRender: shouldRenderConfirmModal,
     isClosing: isClosingConfirmModal,
   } = useAnimatedData(confirmModal, 200);
+
+  const artistsPagination = useInfinitePagination(artistBios, {
+    pageSize: 10,
+    resetKey: 'admin-artist-bios',
+  });
 
   const handleOpenAdd = () => {
     setEditingId(null);
@@ -265,7 +272,7 @@ export const AdminArtistBiosTab: React.FC = () => {
 
       {/* Grid of Artists */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {artistBios.map((artist) => {
+        {artistsPagination.visibleItems.map((artist) => {
           const songCount = getSongCountForArtist(artist.name);
 
           return (
@@ -371,6 +378,20 @@ export const AdminArtistBiosTab: React.FC = () => {
             </div>
           );
         })}
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-[#170f23]/90 overflow-hidden shadow-xl">
+        <InfiniteListFooter
+          sentinelRef={artistsPagination.sentinelRef}
+          visibleCount={artistsPagination.visibleCount}
+          totalItems={artistsPagination.totalItems}
+          loadedPages={artistsPagination.loadedPages}
+          totalPages={artistsPagination.totalPages}
+          hasMore={artistsPagination.hasMore}
+          nextBatchSize={artistsPagination.nextBatchSize}
+          onLoadMore={artistsPagination.loadMore}
+          itemLabel="nghệ sĩ"
+        />
       </div>
 
       {/* Modal: Add / Edit Artist Bio */}

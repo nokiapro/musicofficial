@@ -12,8 +12,6 @@ import {
   Crown,
   MoreVertical,
   Download,
-  ChevronLeft,
-  ChevronRight,
   Shuffle,
   ListPlus,
 } from 'lucide-react';
@@ -21,6 +19,8 @@ import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from '../common/ArtistNames';
 import { formatArtistsString } from '../../utils/artistUtils';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const DesktopChartPage: React.FC = () => {
   const {
@@ -41,8 +41,6 @@ export const DesktopChartPage: React.FC = () => {
   } = useMusic();
 
   const [activeMenuSongId, setActiveMenuSongId] = useState<string | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 20;
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [isPlayMenuOpen, setIsPlayMenuOpen] = useState(false);
@@ -85,11 +83,19 @@ export const DesktopChartPage: React.FC = () => {
   // Sort songs by highest playCount
   const rankedSongs = [...songs].sort((a, b) => (b.playCount || 0) - (a.playCount || 0));
 
-  const totalSongs = rankedSongs.length;
-  const totalPages = Math.max(1, Math.ceil(totalSongs / PAGE_SIZE));
-  const validCurrentPage = Math.min(currentPage, totalPages);
-  const startIndex = (validCurrentPage - 1) * PAGE_SIZE;
-  const paginatedSongs = rankedSongs.slice(startIndex, startIndex + PAGE_SIZE);
+  const {
+    visibleItems: visibleSongs,
+    visibleCount,
+    totalItems,
+    loadedPages,
+    totalPages,
+    hasMore,
+    nextBatchSize,
+    loadMore,
+    ensurePage,
+    sentinelRef,
+    pageSize,
+  } = useInfinitePagination(rankedSongs, { pageSize: 10, resetKey: 'desktop-chart' });
 
   useAutoScrollToSong({
     containerRef: chartListRef,
@@ -97,9 +103,10 @@ export const DesktopChartPage: React.FC = () => {
     enabled: true,
     viewKey: 'desktop-chart',
     paginatedList: rankedSongs,
-    pageSize: PAGE_SIZE,
-    currentPage: validCurrentPage,
-    onPageChange: setCurrentPage,
+    pageSize,
+    currentPage: loadedPages,
+    onPageChange: ensurePage,
+    cumulative: true,
     manualTrigger: scrollTrigger,
   });
 
@@ -293,15 +300,15 @@ export const DesktopChartPage: React.FC = () => {
         </div>
 
         {/* Songs Rows */}
-        {paginatedSongs.length === 0 ? (
+        {visibleSongs.length === 0 ? (
           <div className="py-16 text-center text-white/50 glass-panel rounded-2xl">
             <TrendingUp className="w-10 h-10 text-white/20 mx-auto mb-2" />
             <p className="text-base font-bold text-white">Chưa có bài hát nào trên bảng xếp hạng #xuankenchart</p>
             <p className="text-xs text-white/50 mt-1">Hãy thêm bài hát từ trang Admin để hiển thị thứ hạng âm nhạc.</p>
           </div>
         ) : (
-          paginatedSongs.map((song, index) => {
-            const rank = startIndex + index + 1;
+          visibleSongs.map((song, index) => {
+            const rank = index + 1;
             const isLiked = likedSongIds.includes(song.id);
             const isCurrent = currentSong?.id === song.id;
             const isPurchased = isSongPurchased(song.id);
@@ -535,44 +542,19 @@ export const DesktopChartPage: React.FC = () => {
           })
         )}
 
-        {/* Pagination Controls */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between px-6 py-3.5 border border-white/[0.08] bg-white/[0.03] rounded-2xl mt-4">
-            <p className="text-xs text-white/50 tabular-nums">
-              Hiển thị {startIndex + 1} - {Math.min(startIndex + PAGE_SIZE, totalSongs)} trong tổng số {totalSongs} bài hát (20 bài/trang)
-            </p>
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={validCurrentPage === 1}
-                className="p-1.5 rounded-lg border border-white/10 hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4 text-white" />
-              </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                <button
-                  key={pageNum}
-                  onClick={() => setCurrentPage(pageNum)}
-                  style={validCurrentPage === pageNum ? { backgroundColor: 'var(--color-accent)' } : undefined}
-                  className={`w-7 h-7 rounded-lg text-xs font-bold tabular-nums transition-all cursor-pointer ${
-                    validCurrentPage === pageNum
-                      ? 'text-white shadow'
-                      : 'border border-white/10 hover:bg-white/10 text-white/70'
-                  }`}
-                >
-                  {pageNum}
-                </button>
-              ))}
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={validCurrentPage === totalPages}
-                className="p-1.5 rounded-lg border border-white/10 hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4 text-white" />
-              </button>
-            </div>
-          </div>
-        )}
+        <div className="glass-panel rounded-2xl overflow-hidden mt-3">
+          <InfiniteListFooter
+            sentinelRef={sentinelRef}
+            visibleCount={visibleCount}
+            totalItems={totalItems}
+            loadedPages={loadedPages}
+            totalPages={totalPages}
+            hasMore={hasMore}
+            nextBatchSize={nextBatchSize}
+            onLoadMore={loadMore}
+            itemLabel="bài hát"
+          />
+        </div>
       </div>
     </div>
   );

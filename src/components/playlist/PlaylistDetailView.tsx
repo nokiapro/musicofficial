@@ -12,6 +12,8 @@ import { useMusic } from '../../context/MusicContext';
 import { Playlist, Song } from '../../types/music';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 interface PlaylistDetailViewProps {
   playlist: Playlist;
@@ -51,11 +53,21 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
   const playlistSongsListRef = useRef<HTMLDivElement | null>(null);
   const [scrollTrigger, setScrollTrigger] = useState(0);
 
+  const playlistPagination = useInfinitePagination(playlistSongs, {
+    pageSize: 10,
+    resetKey: playlist.id,
+  });
+
   useAutoScrollToSong({
     containerRef: playlistSongsListRef,
     songId: currentSong?.id,
     enabled: true,
     viewKey: playlist.id,
+    paginatedList: playlistSongs,
+    pageSize: playlistPagination.pageSize,
+    currentPage: playlistPagination.loadedPages,
+    onPageChange: playlistPagination.ensurePage,
+    cumulative: true,
     manualTrigger: scrollTrigger,
     itemCount: playlistSongs.length,
   });
@@ -232,7 +244,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
               </div>
             ) : (
               <div ref={playlistSongsListRef} className="divide-y divide-white/[0.05]">
-                {playlistSongs.map((song, idx) => {
+                {playlistPagination.visibleItems.map((song, idx) => {
                   const isCurrent = currentSong?.id === song.id;
                   const isPlayingThis = isCurrent && isPlaying;
                   const isLiked = likedSongIds.includes(song.id);
@@ -342,6 +354,17 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
                 })}
               </div>
             )}
+            <InfiniteListFooter
+              sentinelRef={playlistPagination.sentinelRef}
+              visibleCount={playlistPagination.visibleCount}
+              totalItems={playlistPagination.totalItems}
+              loadedPages={playlistPagination.loadedPages}
+              totalPages={playlistPagination.totalPages}
+              hasMore={playlistPagination.hasMore}
+              nextBatchSize={playlistPagination.nextBatchSize}
+              onLoadMore={playlistPagination.loadMore}
+              itemLabel="bài hát"
+            />
           </div>
         </div>
       </div>

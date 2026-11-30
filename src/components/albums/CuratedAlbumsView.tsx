@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Disc3,
   Play,
@@ -16,6 +16,8 @@ import { useMusic } from '../../context/MusicContext';
 import { ExclusiveAlbum, AlbumSong, Song } from '../../types/music';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const CuratedAlbumsView: React.FC = () => {
   const {
@@ -46,13 +48,39 @@ export const CuratedAlbumsView: React.FC = () => {
   const albumSongsListRef = useRef<HTMLDivElement | null>(null);
   const [scrollTrigger, setScrollTrigger] = useState(0);
 
+  const albumSongsList = useMemo(() => {
+    if (!selectedAlbum) return [];
+    const rawSongsList = Array.isArray(selectedAlbum.songs) ? selectedAlbum.songs : [];
+    const isNhacTreAlbum =
+      selectedAlbum.title.toLowerCase().includes('nhạc trẻ') ||
+      (selectedAlbum.genre && selectedAlbum.genre.toLowerCase().includes('nhạc trẻ')) ||
+      selectedAlbum.title.toLowerCase().includes('tuyển tập');
+    return isNhacTreAlbum
+      ? [...rawSongsList].sort((a, b) => a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' }))
+      : rawSongsList;
+  }, [selectedAlbum]);
+
+  const albumsPagination = useInfinitePagination(exclusiveAlbums, {
+    pageSize: 10,
+    resetKey: 'curated-albums-list',
+  });
+  const albumSongsPagination = useInfinitePagination(albumSongsList, {
+    pageSize: 10,
+    resetKey: selectedAlbum?.id || 'none',
+  });
+
   useAutoScrollToSong({
     containerRef: albumSongsListRef,
     songId: currentSong?.id,
     enabled: Boolean(selectedAlbum),
     viewKey: selectedAlbum?.id || null,
+    paginatedList: albumSongsList,
+    pageSize: albumSongsPagination.pageSize,
+    currentPage: albumSongsPagination.loadedPages,
+    onPageChange: albumSongsPagination.ensurePage,
+    cumulative: true,
     manualTrigger: scrollTrigger,
-    itemCount: Array.isArray(selectedAlbum?.songs) ? selectedAlbum.songs.length : 0,
+    itemCount: albumSongsList.length,
   });
 
   // Close 3-dots popup on click outside (PC & Mobile - Requirement 7)
@@ -103,15 +131,6 @@ export const CuratedAlbumsView: React.FC = () => {
 
   // If viewing a single album
   if (selectedAlbum) {
-    const rawSongsList = Array.isArray(selectedAlbum.songs) ? selectedAlbum.songs : [];
-    // Requirement 15: danh sách bài hát trong album nhạc trẻ hay được sắp xếp theo vần ABC
-    const isNhacTreAlbum =
-      selectedAlbum.title.toLowerCase().includes('nhạc trẻ') ||
-      (selectedAlbum.genre && selectedAlbum.genre.toLowerCase().includes('nhạc trẻ')) ||
-      selectedAlbum.title.toLowerCase().includes('tuyển tập');
-    const albumSongsList = isNhacTreAlbum
-      ? [...rawSongsList].sort((a, b) => a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' }))
-      : rawSongsList;
 
     const totalDurationSecs = albumSongsList.reduce((acc, s) => acc + (s.duration || 0), 0);
     const totalHours = Math.floor(totalDurationSecs / 3600);
@@ -310,7 +329,7 @@ export const CuratedAlbumsView: React.FC = () => {
                 </div>
               ) : (
                 <div ref={albumSongsListRef} className="divide-y divide-white/5">
-                  {albumSongsList.map((song, idx) => {
+                  {albumSongsPagination.visibleItems.map((song, idx) => {
                     const isCurrent = currentSong?.id === song.id;
                     const isPlayingThis = isCurrent && isPlaying;
                     const isLiked = likedSongIds.includes(song.id);
@@ -519,6 +538,19 @@ export const CuratedAlbumsView: React.FC = () => {
                   })}
                 </div>
               )}
+              <div className="rounded-b-2xl overflow-hidden">
+                <InfiniteListFooter
+                  sentinelRef={albumSongsPagination.sentinelRef}
+                  visibleCount={albumSongsPagination.visibleCount}
+                  totalItems={albumSongsPagination.totalItems}
+                  loadedPages={albumSongsPagination.loadedPages}
+                  totalPages={albumSongsPagination.totalPages}
+                  hasMore={albumSongsPagination.hasMore}
+                  nextBatchSize={albumSongsPagination.nextBatchSize}
+                  onLoadMore={albumSongsPagination.loadMore}
+                  itemLabel="bài hát"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -561,7 +593,7 @@ export const CuratedAlbumsView: React.FC = () => {
       ) : (
         <div className="glass-panel w-full rounded-2xl relative overflow-visible">
           <div className="w-full divide-y divide-white/[0.06]">
-            {exclusiveAlbums.map((album, idx) => {
+            {albumsPagination.visibleItems.map((album, idx) => {
               const isAlbumPlaying = isPlaying && currentSong?.album === album.title;
               const songCount = Array.isArray(album.songs) ? album.songs.length : 0;
 
@@ -731,6 +763,19 @@ export const CuratedAlbumsView: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+          <div className="rounded-b-2xl overflow-hidden">
+            <InfiniteListFooter
+              sentinelRef={albumsPagination.sentinelRef}
+              visibleCount={albumsPagination.visibleCount}
+              totalItems={albumsPagination.totalItems}
+              loadedPages={albumsPagination.loadedPages}
+              totalPages={albumsPagination.totalPages}
+              hasMore={albumsPagination.hasMore}
+              nextBatchSize={albumsPagination.nextBatchSize}
+              onLoadMore={albumsPagination.loadMore}
+              itemLabel="album"
+            />
           </div>
         </div>
       )}

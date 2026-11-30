@@ -35,18 +35,18 @@ export interface ApiKeyItem {
 
 const TEST_ENDPOINTS = [
   { label: 'Kiểm tra Server Online (/api/v1/health)', path: '/api/v1/health' },
-  { label: 'Trang chủ 1-Call (/api/v1/home)', path: '/api/v1/home?limit=10' },
-  { label: 'Tìm kiếm tổng hợp (/api/v1/search)', path: '/api/v1/search?q=xuan' },
-  { label: 'Danh sách bài hát gọn (/api/v1/songs)', path: '/api/v1/songs?limit=5' },
+  { label: 'Trang chủ Phân Trang (/api/v1/home?page=1&limit=10)', path: '/api/v1/home?page=1&limit=10' },
+  { label: 'Tìm kiếm tổng hợp (/api/v1/search?q=xuan&page=1&limit=10)', path: '/api/v1/search?q=xuan&page=1&limit=10' },
+  { label: 'Danh sách bài hát gọn (/api/v1/songs?page=1&limit=10)', path: '/api/v1/songs?page=1&limit=10' },
   { label: 'Thông tin tài khoản (/api/v1/me)', path: '/api/v1/me' },
   { label: 'Cài đặt nghe nhạc & Theme (/api/v1/me/settings)', path: '/api/v1/me/settings' },
   { label: 'Bài hát đã chặn (/api/v1/me/blocks)', path: '/api/v1/me/blocks' },
-  { label: 'Playlist cá nhân (/api/v1/playlists?expand=songs)', path: '/api/v1/playlists?expand=songs' },
-  { label: 'Lịch sử bài hát đã mua (/api/v1/purchases)', path: '/api/v1/purchases' },
+  { label: 'Playlist cá nhân (/api/v1/playlists?expand=songs&page=1&limit=10)', path: '/api/v1/playlists?expand=songs&page=1&limit=10' },
+  { label: 'Lịch sử bài hát đã mua (/api/v1/purchases?page=1&limit=10)', path: '/api/v1/purchases?page=1&limit=10' },
   { label: 'Voucher đang hoạt động (/api/v1/vouchers)', path: '/api/v1/vouchers' },
-  { label: 'Album nhạc hay (/api/v1/albums)', path: '/api/v1/albums' },
-  { label: 'Ca sĩ & Tiểu sử (/api/v1/artists)', path: '/api/v1/artists' },
-  { label: 'Bảng xếp hạng tuần & tổng (/api/v1/charts)', path: '/api/v1/charts?limit=10' },
+  { label: 'Album nhạc hay (/api/v1/albums?page=1&limit=10)', path: '/api/v1/albums?page=1&limit=10' },
+  { label: 'Ca sĩ & Tiểu sử (/api/v1/artists?page=1&limit=10)', path: '/api/v1/artists?page=1&limit=10' },
+  { label: 'Bảng xếp hạng tuần & tổng (/api/v1/charts?page=1&limit=10)', path: '/api/v1/charts?page=1&limit=10' },
   { label: 'Thông tin hệ thống (/api/v1/info)', path: '/api/v1/info' },
 ];
 
@@ -890,11 +890,11 @@ export const AdminApiKeysTab: React.FC = () => {
 
           <div className="space-y-3 text-xs">
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">1. Khởi tạo Trang Chủ App Mobile bằng 1 link duy nhất (/home):</p>
+              <p className="text-white/70 font-bold">1. Khởi tạo Trang Chủ &amp; phân trang tải dần (/home):</p>
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
-{`GET ${originUrl}/api/v1/home
+{`GET ${originUrl}/api/v1/home?page=1&limit=10
 Headers: { "x-api-key": "${activeKeyForSample}", "x-user-token": "(tùy chọn)" }
-→ Trả về: site, user, featuredAlbums, newReleases, topCharts, weeklyTop, freeSongs, artists, activeVouchers`}
+→ Trả về 10 mục/trang: songs, featuredAlbums, newReleases, topCharts, weeklyTop, freeSongs, artists + pagination (hasMore, nextPage)`}
               </pre>
             </div>
 
@@ -917,20 +917,20 @@ Body:    { "voucherCode": "XUANKEN50" } // Tùy chọn`}
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">4. Danh sách đầy đủ Endpoints (đã bỏ đăng ký &amp; chat):</p>
+              <p className="text-white/70 font-bold">4. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
               <ul className="space-y-1 text-[11px] text-white/65 font-mono bg-black/30 p-3 rounded-xl border border-white/10 max-h-56 overflow-y-auto">
-                <li>• GET  /api/v1/home &amp; GET /api/v1/search?q=...</li>
+                <li>• GET  /api/v1/home?page=1&amp;limit=10 &amp; /api/v1/search?q=...&amp;page=1&amp;limit=10</li>
                 <li>• POST /api/v1/auth/login | /auth/refresh</li>
                 <li>• GET|PATCH /api/v1/me &amp; GET|PATCH /api/v1/me/settings</li>
                 <li>• POST /api/v1/me/likes (song &amp; album) | /me/album-likes</li>
                 <li>• GET|POST /api/v1/me/blocks &amp; DELETE /api/v1/me/blocks/:songId</li>
-                <li>• GET  /api/v1/songs | /songs/:id | /songs/:id/stream | /songs/:id/download</li>
+                <li>• GET  /api/v1/songs?page=1&amp;limit=10 | /songs/:id | /songs/:id/stream | /songs/:id/download</li>
                 <li>• GET  /api/v1/stream/:id (Proxy Range có chữ ký HMAC)</li>
                 <li>• POST /api/v1/songs/:id/play &amp; POST /api/v1/songs/:id/report</li>
-                <li>• POST /api/v1/songs/:id/purchase &amp; GET|POST /api/v1/purchases</li>
+                <li>• POST /api/v1/songs/:id/purchase &amp; GET|POST /api/v1/purchases?page=1&amp;limit=10</li>
                 <li>• GET  /api/v1/vouchers &amp; /vouchers/validate?code=...&amp;songId=...</li>
-                <li>• GET|POST /api/v1/playlists &amp; GET|PATCH|DELETE /api/v1/playlists/:id</li>
-                <li>• GET  /api/v1/albums | /albums/:id | /artists | /artists/:id | /charts | /site</li>
+                <li>• GET|POST /api/v1/playlists?page=1&amp;limit=10 &amp; GET|PATCH|DELETE /api/v1/playlists/:id?page=1&amp;limit=10</li>
+                <li>• GET  /api/v1/albums?page=1&amp;limit=10 | /albums/:id?page=1&amp;limit=10 | /artists | /artists/:id | /charts | /site</li>
               </ul>
             </div>
           </div>

@@ -22,6 +22,8 @@ import { ArtistBio, Song } from '../../types/music';
 import { ArtistNames } from '../common/ArtistNames';
 import { formatArtistName } from '../../utils/artistUtils';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 interface ArtistBioPageViewProps {
   onEditArtistInAdmin?: (artist: ArtistBio) => void;
@@ -214,11 +216,25 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
   const artistSongsListRef = useRef<HTMLDivElement | null>(null);
   const [scrollTrigger, setScrollTrigger] = useState(0);
 
+  const artistSongsPagination = useInfinitePagination(artistSongs, {
+    pageSize: 10,
+    resetKey: selectedArtistName || 'none',
+  });
+  const artistsPagination = useInfinitePagination(filteredArtists, {
+    pageSize: 10,
+    resetKey: searchQuery.trim(),
+  });
+
   useAutoScrollToSong({
     containerRef: artistSongsListRef,
     songId: currentSong?.id,
     enabled: Boolean(currentArtistBio && selectedArtistName),
     viewKey: selectedArtistName || null,
+    paginatedList: artistSongs,
+    pageSize: artistSongsPagination.pageSize,
+    currentPage: artistSongsPagination.loadedPages,
+    onPageChange: artistSongsPagination.ensurePage,
+    cumulative: true,
     manualTrigger: scrollTrigger,
     itemCount: artistSongs.length,
   });
@@ -570,7 +586,7 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
             </div>
           ) : (
             <div ref={artistSongsListRef} className="divide-y divide-white/[0.05]">
-              {artistSongs.map((song, index) => {
+              {artistSongsPagination.visibleItems.map((song, index) => {
                 const isCur = currentSong?.id === song.id;
                 const isSongPlaying = isCur && isPlaying;
                 const isLiked = likedSongIds.includes(song.id);
@@ -693,6 +709,19 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                   </div>
                 );
               })}
+              <div className="rounded-xl overflow-hidden mt-2">
+                <InfiniteListFooter
+                  sentinelRef={artistSongsPagination.sentinelRef}
+                  visibleCount={artistSongsPagination.visibleCount}
+                  totalItems={artistSongsPagination.totalItems}
+                  loadedPages={artistSongsPagination.loadedPages}
+                  totalPages={artistSongsPagination.totalPages}
+                  hasMore={artistSongsPagination.hasMore}
+                  nextBatchSize={artistSongsPagination.nextBatchSize}
+                  onLoadMore={artistSongsPagination.loadMore}
+                  itemLabel="bài hát"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -736,8 +765,9 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
           Không tìm thấy ca sĩ nào khớp với từ khóa "{searchQuery}".
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {filteredArtists.map((artist) => (
+        <>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            {artistsPagination.visibleItems.map((artist) => (
             <div
               key={artist.id}
               onClick={() => setSelectedArtistName(artist.name)}
@@ -790,7 +820,21 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
               </div>
             </div>
           ))}
-        </div>
+          </div>
+          <div className="glass-panel rounded-2xl overflow-hidden">
+            <InfiniteListFooter
+              sentinelRef={artistsPagination.sentinelRef}
+              visibleCount={artistsPagination.visibleCount}
+              totalItems={artistsPagination.totalItems}
+              loadedPages={artistsPagination.loadedPages}
+              totalPages={artistsPagination.totalPages}
+              hasMore={artistsPagination.hasMore}
+              nextBatchSize={artistsPagination.nextBatchSize}
+              onLoadMore={artistsPagination.loadMore}
+              itemLabel="nghệ sĩ"
+            />
+          </div>
+        </>
       )}
     </div>
   );

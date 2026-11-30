@@ -8,11 +8,11 @@ import {
   Music,
   FileText,
   ShoppingCart,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from '../common/ArtistNames';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const StorePageView: React.FC = () => {
   const {
@@ -29,8 +29,6 @@ export const StorePageView: React.FC = () => {
   } = useMusic();
 
   const [activeTab, setActiveTab] = useState<'catalog' | 'owned'>('catalog');
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 20;
 
   const ownedSongs = songs.filter((s) => isSongPurchased(s.id));
   const rawList = activeTab === 'catalog' ? songs : ownedSongs;
@@ -40,11 +38,17 @@ export const StorePageView: React.FC = () => {
     a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' })
   );
 
-  const totalSongs = sortedSongs.length;
-  const totalPages = Math.max(1, Math.ceil(totalSongs / PAGE_SIZE));
-  const validCurrentPage = Math.min(currentPage, totalPages);
-  const startIndex = (validCurrentPage - 1) * PAGE_SIZE;
-  const paginatedSongs = sortedSongs.slice(startIndex, startIndex + PAGE_SIZE);
+  const {
+    visibleItems: visibleSongs,
+    visibleCount,
+    totalItems,
+    loadedPages,
+    totalPages,
+    hasMore,
+    nextBatchSize,
+    loadMore,
+    sentinelRef,
+  } = useInfinitePagination(sortedSongs, { pageSize: 10, resetKey: `store-${activeTab}` });
 
   return (
     <div className="space-y-6 pb-20 select-none">
@@ -53,10 +57,7 @@ export const StorePageView: React.FC = () => {
       <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
         <div className="flex items-center p-1 bg-black/30 rounded-2xl border border-white/[0.08] gap-1">
           <button
-            onClick={() => {
-              setActiveTab('catalog');
-              setCurrentPage(1);
-            }}
+            onClick={() => setActiveTab('catalog')}
             style={activeTab === 'catalog' ? { backgroundColor: 'var(--color-accent)' } : undefined}
             className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'catalog'
@@ -67,10 +68,7 @@ export const StorePageView: React.FC = () => {
             Tất Cả Bài Hát ({songs.length})
           </button>
           <button
-            onClick={() => {
-              setActiveTab('owned');
-              setCurrentPage(1);
-            }}
+            onClick={() => setActiveTab('owned')}
             style={activeTab === 'owned' ? { backgroundColor: 'var(--color-accent)' } : undefined}
             className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'owned'
@@ -84,7 +82,7 @@ export const StorePageView: React.FC = () => {
       </div>
 
       {/* List / Table View */}
-      {paginatedSongs.length === 0 ? (
+      {visibleSongs.length === 0 ? (
         <div className="py-16 text-center rounded-2xl glass-panel">
           <ShoppingBag className="w-12 h-12 text-white/30 mx-auto mb-2" />
           <h3 className="text-base font-bold text-white">Chưa Có Bài Hát Nào Trong Cửa Hàng</h3>
@@ -107,11 +105,11 @@ export const StorePageView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05] text-sm">
-                {paginatedSongs.map((song, index) => {
+                {visibleSongs.map((song, index) => {
                   const isPurchased = isSongPurchased(song.id);
                   const isCurrent = currentSong?.id === song.id;
                   const isCurrentPlaying = isCurrent && isPlaying;
-                  const globalIdx = startIndex + index;
+                  const globalIdx = index;
 
                   return (
                     <tr
@@ -266,44 +264,17 @@ export const StorePageView: React.FC = () => {
             </table>
           </div>
 
-          {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between px-6 py-3.5 border-t border-white/[0.08] bg-white/[0.02]">
-              <p className="text-xs text-white/50 tabular-nums">
-                Hiển thị {startIndex + 1} - {Math.min(startIndex + PAGE_SIZE, totalSongs)} trong tổng số {totalSongs} bài hát (20 bài/trang)
-              </p>
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={validCurrentPage === 1}
-                  className="p-1.5 rounded-lg border border-white/10 hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4 text-white" />
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                  <button
-                    key={pageNum}
-                    onClick={() => setCurrentPage(pageNum)}
-                    style={validCurrentPage === pageNum ? { backgroundColor: 'var(--color-accent)' } : undefined}
-                    className={`w-7 h-7 rounded-lg text-xs font-bold tabular-nums transition-all cursor-pointer ${
-                      validCurrentPage === pageNum
-                        ? 'text-white shadow'
-                        : 'border border-white/10 hover:bg-white/10 text-white/70'
-                    }`}
-                  >
-                    {pageNum}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={validCurrentPage === totalPages}
-                  className="p-1.5 rounded-lg border border-white/10 hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4 text-white" />
-                </button>
-              </div>
-            </div>
-          )}
+          <InfiniteListFooter
+            sentinelRef={sentinelRef}
+            visibleCount={visibleCount}
+            totalItems={totalItems}
+            loadedPages={loadedPages}
+            totalPages={totalPages}
+            hasMore={hasMore}
+            nextBatchSize={nextBatchSize}
+            onLoadMore={loadMore}
+            itemLabel="bài hát"
+          />
         </div>
       )}
     </div>

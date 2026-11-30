@@ -29,6 +29,8 @@ import { useMusic } from '../../context/MusicContext';
 import { ExclusiveAlbum, AlbumSong, AudioFormat } from '../../types/music';
 import { audioEngine } from '../../services/audioEngine';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const AdminCuratedAlbumsTab: React.FC = () => {
   const {
@@ -132,6 +134,15 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
     if (!songSearchQuery.trim()) return true;
     const q = songSearchQuery.toLowerCase();
     return s.title.toLowerCase().includes(q) || s.artists.toLowerCase().includes(q);
+  });
+
+  const albumSongsPagination = useInfinitePagination(filteredAlbumSongs, {
+    pageSize: 10,
+    resetKey: `admin-album-songs-${activeAlbumId || 'none'}-${songSearchQuery.trim()}`,
+  });
+  const albumsPagination = useInfinitePagination(exclusiveAlbums, {
+    pageSize: 10,
+    resetKey: `admin-albums-${activeAlbumId ? 'detail' : 'list'}`,
   });
 
   // Handle local image file upload for album cover
@@ -597,7 +608,7 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
               </div>
             ) : (
               <div className="divide-y divide-white/5">
-                {filteredAlbumSongs.map((song, idx) => {
+                {albumSongsPagination.visibleItems.map((song, idx) => {
                   const isCurrent = currentSong?.id === song.id;
                   const isPlayingThis = isCurrent && isPlaying;
                   const originalIndex = activeAlbumSongs.findIndex((s) => s.id === song.id);
@@ -756,6 +767,17 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                 })}
               </div>
             )}
+            <InfiniteListFooter
+              sentinelRef={albumSongsPagination.sentinelRef}
+              visibleCount={albumSongsPagination.visibleCount}
+              totalItems={albumSongsPagination.totalItems}
+              loadedPages={albumSongsPagination.loadedPages}
+              totalPages={albumSongsPagination.totalPages}
+              hasMore={albumSongsPagination.hasMore}
+              nextBatchSize={albumSongsPagination.nextBatchSize}
+              onLoadMore={albumSongsPagination.loadMore}
+              itemLabel="bài hát"
+            />
           </div>
         </div>
       ) : (
@@ -838,8 +860,9 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {exclusiveAlbums.map((album) => {
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {albumsPagination.visibleItems.map((album) => {
                 const songsCount = Array.isArray(album.songs) ? album.songs.length : 0;
 
                 return (
@@ -918,7 +941,21 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                   </div>
                 );
               })}
-            </div>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-[#170f23]/90 overflow-hidden shadow-xl">
+                <InfiniteListFooter
+                  sentinelRef={albumsPagination.sentinelRef}
+                  visibleCount={albumsPagination.visibleCount}
+                  totalItems={albumsPagination.totalItems}
+                  loadedPages={albumsPagination.loadedPages}
+                  totalPages={albumsPagination.totalPages}
+                  hasMore={albumsPagination.hasMore}
+                  nextBatchSize={albumsPagination.nextBatchSize}
+                  onLoadMore={albumsPagination.loadMore}
+                  itemLabel="album"
+                />
+              </div>
+            </>
           )}
         </div>
       )}

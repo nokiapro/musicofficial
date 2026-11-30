@@ -16,6 +16,8 @@ import { useMusic } from '../../context/MusicContext';
 import { ThemeId } from '../../types/music';
 import { formatArtistsString } from '../../utils/artistUtils';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const DesktopHeader: React.FC = () => {
   const {
@@ -76,6 +78,11 @@ export const DesktopHeader: React.FC = () => {
           (s.album ? s.album.toLowerCase().includes(searchQuery.toLowerCase()) : false)
       )
     : [];
+
+  const searchPagination = useInfinitePagination(searchResults, {
+    pageSize: 10,
+    resetKey: searchQuery.trim(),
+  });
 
   const themeList: { id: ThemeId; name: string; hex: string }[] = [
     { id: 'purple', name: 'Tím Zing', hex: '#9b4de0' },
@@ -169,7 +176,7 @@ export const DesktopHeader: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-1 mt-1">
-                {searchResults.map((song) => {
+                {searchPagination.visibleItems.map((song) => {
                   const isLiked = likedSongIds.includes(song.id);
                   return (
                     <div
@@ -241,6 +248,20 @@ export const DesktopHeader: React.FC = () => {
                     </div>
                   );
                 })}
+                <div className="rounded-xl overflow-hidden mt-1.5">
+                  <InfiniteListFooter
+                    sentinelRef={searchPagination.sentinelRef}
+                    visibleCount={searchPagination.visibleCount}
+                    totalItems={searchPagination.totalItems}
+                    loadedPages={searchPagination.loadedPages}
+                    totalPages={searchPagination.totalPages}
+                    hasMore={searchPagination.hasMore}
+                    nextBatchSize={searchPagination.nextBatchSize}
+                    onLoadMore={searchPagination.loadMore}
+                    itemLabel="bài hát"
+                    compact
+                  />
+                </div>
               </div>
             )}
           </div>

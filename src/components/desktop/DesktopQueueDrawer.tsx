@@ -4,6 +4,8 @@ import { useMusic } from '../../context/MusicContext';
 import { Visualizer } from '../common/Visualizer';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const DesktopQueueDrawer: React.FC = () => {
   const {
@@ -21,6 +23,15 @@ export const DesktopQueueDrawer: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'queue' | 'history'>('queue');
   const { shouldRender, isClosing } = useAnimatedPresence(isQueueDrawerOpen, 220);
+
+  const queuePagination = useInfinitePagination(queue, {
+    pageSize: 10,
+    resetKey: `drawer-queue-${activeTab}-${isQueueDrawerOpen}`,
+  });
+  const historyPagination = useInfinitePagination(history, {
+    pageSize: 10,
+    resetKey: `drawer-history-${activeTab}-${isQueueDrawerOpen}`,
+  });
 
   if (!shouldRender) return null;
 
@@ -150,7 +161,7 @@ export const DesktopQueueDrawer: React.FC = () => {
                 </div>
               ) : (
                 <div className="space-y-1">
-                  {queue.map((song) => (
+                  {queuePagination.visibleItems.map((song) => (
                     <div
                       key={song.id}
                       onClick={() => playSong(song)}
@@ -193,6 +204,20 @@ export const DesktopQueueDrawer: React.FC = () => {
                       </button>
                     </div>
                   ))}
+                  <div className="rounded-xl overflow-hidden mt-2">
+                    <InfiniteListFooter
+                      sentinelRef={queuePagination.sentinelRef}
+                      visibleCount={queuePagination.visibleCount}
+                      totalItems={queuePagination.totalItems}
+                      loadedPages={queuePagination.loadedPages}
+                      totalPages={queuePagination.totalPages}
+                      hasMore={queuePagination.hasMore}
+                      nextBatchSize={queuePagination.nextBatchSize}
+                      onLoadMore={queuePagination.loadMore}
+                      itemLabel="bài hát"
+                      compact
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -209,7 +234,7 @@ export const DesktopQueueDrawer: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-1">
-                {history.map((song, i) => (
+                {historyPagination.visibleItems.map((song, i) => (
                   <div
                     key={`${song.id}-${i}`}
                     onClick={() => playSong(song)}
@@ -240,6 +265,20 @@ export const DesktopQueueDrawer: React.FC = () => {
                     </div>
                   </div>
                 ))}
+                <div className="rounded-xl overflow-hidden mt-2">
+                  <InfiniteListFooter
+                    sentinelRef={historyPagination.sentinelRef}
+                    visibleCount={historyPagination.visibleCount}
+                    totalItems={historyPagination.totalItems}
+                    loadedPages={historyPagination.loadedPages}
+                    totalPages={historyPagination.totalPages}
+                    hasMore={historyPagination.hasMore}
+                    nextBatchSize={historyPagination.nextBatchSize}
+                    onLoadMore={historyPagination.loadMore}
+                    itemLabel="bài hát"
+                    compact
+                  />
+                </div>
               </div>
             )}
           </div>

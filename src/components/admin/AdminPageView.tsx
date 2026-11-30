@@ -43,6 +43,8 @@ import { AdminCuratedAlbumsTab } from './AdminCuratedAlbumsTab';
 import { AdminArtistBiosTab } from './AdminArtistBiosTab';
 import { AdminApiKeysTab } from './AdminApiKeysTab';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
+import { useInfinitePagination } from '../../hooks/useInfinitePagination';
+import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const AdminPageView: React.FC = () => {
   const {
@@ -281,6 +283,19 @@ export const AdminPageView: React.FC = () => {
       (m.email || '').toLowerCase().includes(normalizedMemberQuery) ||
       (m.displayName || '').toLowerCase().includes(normalizedMemberQuery)
     );
+  });
+
+  const songsPagination = useInfinitePagination(filteredSongs, {
+    pageSize: 10,
+    resetKey: `admin-songs-${activeAdminTab}-${normalizedSongQuery}`,
+  });
+  const membersPagination = useInfinitePagination(filteredMembers, {
+    pageSize: 10,
+    resetKey: `admin-members-${activeAdminTab}-${normalizedMemberQuery}`,
+  });
+  const vouchersPagination = useInfinitePagination(vouchers, {
+    pageSize: 10,
+    resetKey: `admin-vouchers-${activeAdminTab}`,
   });
 
   const handleTestFirebase = async () => {
@@ -967,7 +982,7 @@ export const AdminPageView: React.FC = () => {
                     Không tìm thấy bài hát phù hợp với "{songSearch}"
                   </div>
                 ) : (
-                  filteredSongs.map((song, i) => (
+                  songsPagination.visibleItems.map((song, i) => (
                     <div
                       key={song.id}
                       className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5 shadow-md"
@@ -1068,7 +1083,7 @@ export const AdminPageView: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
-                      {filteredSongs.map((song, i) => (
+                      {songsPagination.visibleItems.map((song, i) => (
                         <tr key={song.id} className="hover:bg-white/5 transition-colors">
                           <td className="py-3 px-4 text-center font-mono text-white/40 font-bold">
                             {song.stt || i + 1}
@@ -1173,6 +1188,20 @@ export const AdminPageView: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-[#170f23]/90 overflow-hidden shadow-xl">
+                <InfiniteListFooter
+                  sentinelRef={songsPagination.sentinelRef}
+                  visibleCount={songsPagination.visibleCount}
+                  totalItems={songsPagination.totalItems}
+                  loadedPages={songsPagination.loadedPages}
+                  totalPages={songsPagination.totalPages}
+                  hasMore={songsPagination.hasMore}
+                  nextBatchSize={songsPagination.nextBatchSize}
+                  onLoadMore={songsPagination.loadMore}
+                  itemLabel="bài hát"
+                />
               </div>
             </>
           )}
@@ -1286,7 +1315,7 @@ export const AdminPageView: React.FC = () => {
                     Không tìm thấy thành viên phù hợp với "{memberSearch}"
                   </div>
                 ) : (
-                  filteredMembers.map((member) => (
+                  membersPagination.visibleItems.map((member) => (
                     <div
                       key={member.uid}
                       className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5 shadow-md"
@@ -1362,7 +1391,7 @@ export const AdminPageView: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
-                      {filteredMembers.map((member, i) => (
+                      {membersPagination.visibleItems.map((member, i) => (
                         <tr key={member.uid} className="hover:bg-white/5 transition-colors">
                           <td className="py-3 px-4 text-center font-mono text-white/40 font-bold">
                             {i + 1}
@@ -1414,6 +1443,20 @@ export const AdminPageView: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-[#170f23]/90 overflow-hidden shadow-xl">
+                <InfiniteListFooter
+                  sentinelRef={membersPagination.sentinelRef}
+                  visibleCount={membersPagination.visibleCount}
+                  totalItems={membersPagination.totalItems}
+                  loadedPages={membersPagination.loadedPages}
+                  totalPages={membersPagination.totalPages}
+                  hasMore={membersPagination.hasMore}
+                  nextBatchSize={membersPagination.nextBatchSize}
+                  onLoadMore={membersPagination.loadMore}
+                  itemLabel="thành viên"
+                />
               </div>
             </>
           )}
@@ -1982,7 +2025,7 @@ service firebase.storage {
 
           {/* Mobile Card List for Vouchers (sm:hidden) */}
           <div className="sm:hidden space-y-2.5">
-            {vouchers.map((v) => (
+            {vouchersPagination.visibleItems.map((v) => (
               <div
                 key={v.id}
                 className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2 shadow-md"
@@ -2032,7 +2075,7 @@ service firebase.storage {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {vouchers.map((v, i) => (
+                  {vouchersPagination.visibleItems.map((v, i) => (
                     <tr key={v.id} className="hover:bg-white/5 transition-colors">
                       <td className="py-3 px-4 text-center font-mono text-white/40">{i + 1}</td>
                       <td className="py-3 px-4 font-mono font-bold text-amber-300 text-sm">{v.code}</td>
@@ -2066,6 +2109,20 @@ service firebase.storage {
                 </tbody>
               </table>
             </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-[#170f23]/90 overflow-hidden shadow-xl">
+            <InfiniteListFooter
+              sentinelRef={vouchersPagination.sentinelRef}
+              visibleCount={vouchersPagination.visibleCount}
+              totalItems={vouchersPagination.totalItems}
+              loadedPages={vouchersPagination.loadedPages}
+              totalPages={vouchersPagination.totalPages}
+              hasMore={vouchersPagination.hasMore}
+              nextBatchSize={vouchersPagination.nextBatchSize}
+              onLoadMore={vouchersPagination.loadMore}
+              itemLabel="voucher"
+            />
           </div>
         </div>
       )}
