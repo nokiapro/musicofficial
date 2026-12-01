@@ -79,19 +79,18 @@ export const MobileTopBar: React.FC = () => {
           className="relative w-8 h-8 rounded-full overflow-hidden accent-glow-btn ring-2 ring-white/20 flex items-center justify-center text-xs font-black text-white shrink-0 active:scale-95 transition-transform cursor-pointer"
           title="Xem trang Cá nhân"
         >
-          {currentUser?.avatarUrl ? (
+          {currentUser?.avatarUrl && (
             <img
               src={currentUser.avatarUrl}
-              alt={currentUser.displayName}
+              alt={currentUser.displayName || 'Avatar'}
               referrerPolicy="no-referrer"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
               className="w-full h-full object-cover"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
             />
-          ) : (
-            <span>{currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : 'XK'}</span>
           )}
+          <span className={currentUser?.avatarUrl ? 'absolute inset-0 -z-10 flex items-center justify-center' : ''}>
+            {currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : 'XK'}
+          </span>
         </button>
 
         {/* Search Bar Input with Clear button */}

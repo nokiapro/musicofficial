@@ -163,16 +163,15 @@ export const MobileProfileView: React.FC = () => {
           <div className="flex items-center gap-3.5">
             {/* Avatar */}
             <div className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-[#9b4de0] bg-zinc-900 shrink-0 shadow-md">
-              {currentUser.avatarUrl ? (
+              {currentUser.avatarUrl && (
                 <img
                   src={currentUser.avatarUrl}
-                  alt={currentUser.displayName}
+                  alt={currentUser.displayName || 'Avatar'}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   className="w-full h-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
                 />
-              ) : null}
+              )}
               <div
                 className={`w-full h-full bg-gradient-to-tr from-[#9b4de0] to-indigo-700 flex items-center justify-center text-white font-black text-xl ${
                   currentUser.avatarUrl ? 'absolute inset-0 -z-10' : ''
@@ -289,10 +288,8 @@ export const MobileProfileView: React.FC = () => {
                     <img
                       src={avatarPreview || avatarUrlInput.trim()}
                       alt="Preview"
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
                     />
                   </div>
                   <div className="flex-1 min-w-0">

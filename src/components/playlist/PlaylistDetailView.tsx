@@ -102,7 +102,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
     <div className="w-full max-w-full space-y-6 pb-24 select-none animate-in fade-in duration-200">
       {/* Playlist Detail Layout - Matched with CuratedAlbumsView */}
       <div className="w-full max-w-full flex flex-col lg:flex-row gap-6 lg:gap-8 items-start relative">
-        {/* CỘT TRÁI: Đĩa tròn xoay 360 độ + Thông tin + Nút điều khiển */}
+        {/* CỘT TRÁI: Đĩa tròn xoay + Thông tin + Nút điều khiển */}
         <div className="w-full lg:w-72 xl:w-80 shrink-0 lg:sticky lg:top-4 flex flex-col items-center text-center self-start">
           <div className="relative flex items-center justify-center">
             <div
@@ -114,45 +114,19 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
               }}
             />
             <div
-              className="relative w-48 h-48 sm:w-60 sm:h-60 rounded-full overflow-hidden shadow-[0_18px_45px_rgba(0,0,0,0.65)] ring-4 ring-white/15 bg-zinc-950 flex items-center justify-center select-none group shrink-0"
-              style={{
-                animation: 'spin 20s linear infinite',
-                animationPlayState: isSpinning ? 'running' : 'paused',
-              }}
+              style={{ animationPlayState: isSpinning ? 'running' : 'paused' }}
+              className="relative w-48 h-48 sm:w-60 sm:h-60 rounded-full overflow-hidden shadow-[0_18px_45px_rgba(0,0,0,0.65)] ring-4 ring-white/15 bg-zinc-950 flex items-center justify-center select-none group shrink-0 animate-spin-slow"
             >
               <img
                 src={displayCover}
-                alt=""
-                aria-hidden="true"
+                alt={playlist.name}
                 referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover blur-2xl scale-125 opacity-90 pointer-events-none"
-              />
-              <div
-                className="relative z-10 w-[90%] h-[90%] flex items-center justify-center overflow-hidden"
-                style={{
-                  maskImage: 'linear-gradient(to right, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                  WebkitMaskImage: 'linear-gradient(to right, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
+                onError={(e) => {
+                  const fb = 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
+                  if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
                 }}
-              >
-                <div
-                  className="w-full h-full flex items-center justify-center"
-                  style={{
-                    maskImage: 'linear-gradient(to bottom, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                    WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                  }}
-                >
-                  <img
-                    src={displayCover}
-                    alt={playlist.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain"
-                    onError={(e) => {
-                      e.currentTarget.src = 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="absolute inset-0 z-20 rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,rgba(255,255,255,0.18)_90deg,transparent_180deg,rgba(255,255,255,0.18)_270deg,transparent_360deg)] pointer-events-none opacity-45" />
+                className="w-full h-full object-cover"
+              />
             </div>
           </div>
 
@@ -301,15 +275,16 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
 
                       {/* Song Info */}
                       <div className="flex-1 min-w-0 flex items-center gap-3 pl-3 sm:pl-4 pr-2">
-                        <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-950/90 border border-white/10 shrink-0 shadow-sm flex items-center justify-center">
+                        <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-white/10 shrink-0 shadow-sm bg-zinc-900">
                           <img
-                            src={song.coverImage || playlist.coverImage}
+                            src={song.coverImage || playlist.coverImage || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp'}
                             alt={song.title}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-contain"
                             onError={(e) => {
-                              e.currentTarget.src = playlist.coverImage || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
+                              const fb = playlist.coverImage || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';
+                              if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
                             }}
+                            className="w-full h-full object-cover"
                           />
                         </div>
                         <div className="min-w-0 flex-1">

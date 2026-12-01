@@ -153,7 +153,7 @@ export const CuratedAlbumsView: React.FC = () => {
       <div className="w-full max-w-full space-y-6 pb-24 select-none animate-in fade-in duration-200">
         {/* Album Detail Layout */}
         <div className="w-full max-w-full flex flex-col lg:flex-row gap-6 lg:gap-8 items-start relative">
-          {/* CỘT TRÁI (Sticky): Đĩa tròn quay 360 độ + Thông tin + Nút phát */}
+          {/* CỘT TRÁI (Sticky): Đĩa tròn xoay + Thông tin + Nút phát */}
           <div className="w-full lg:w-72 xl:w-80 shrink-0 lg:sticky lg:top-4 flex flex-col items-center text-center self-start">
             <div className="relative flex items-center justify-center">
               <div
@@ -165,45 +165,21 @@ export const CuratedAlbumsView: React.FC = () => {
                 }}
               />
               <div
-                className="relative w-52 h-52 sm:w-64 sm:h-64 rounded-full overflow-hidden shadow-[0_18px_45px_rgba(0,0,0,0.65)] ring-4 ring-white/15 bg-zinc-950 flex items-center justify-center select-none group shrink-0"
-                style={{
-                  animation: 'spin 20s linear infinite',
-                  animationPlayState: isCurrentAlbumSpinning ? 'running' : 'paused',
-                }}
+                style={{ animationPlayState: isCurrentAlbumSpinning ? 'running' : 'paused' }}
+                className="relative w-52 h-52 sm:w-64 sm:h-64 rounded-full overflow-hidden shadow-[0_18px_45px_rgba(0,0,0,0.65)] ring-4 ring-white/15 bg-zinc-950 flex items-center justify-center select-none group shrink-0 animate-spin-slow"
               >
                 <img
                   src={displaySongImage}
-                  alt=""
-                  aria-hidden="true"
+                  alt={activeSong?.title || selectedAlbum.title}
                   referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover blur-2xl scale-125 opacity-90 pointer-events-none"
-                />
-                <div
-                  className="relative z-10 w-[90%] h-[90%] flex items-center justify-center overflow-hidden"
-                  style={{
-                    maskImage: 'linear-gradient(to right, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                    WebkitMaskImage: 'linear-gradient(to right, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
+                  onError={(e) => {
+                    const fallback = selectedAlbum.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
+                    if (e.currentTarget.src !== fallback) {
+                      e.currentTarget.src = fallback;
+                    }
                   }}
-                >
-                  <div
-                    className="w-full h-full flex items-center justify-center"
-                    style={{
-                      maskImage: 'linear-gradient(to bottom, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                      WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                    }}
-                  >
-                    <img
-                      src={displaySongImage}
-                      alt={activeSong?.title || selectedAlbum.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                      onError={(e) => {
-                        e.currentTarget.src = selectedAlbum.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="absolute inset-0 z-20 rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,rgba(255,255,255,0.18)_90deg,transparent_180deg,rgba(255,255,255,0.18)_270deg,transparent_360deg)] pointer-events-none opacity-45" />
+                  className="w-full h-full object-cover"
+                />
               </div>
             </div>
 
@@ -389,16 +365,22 @@ export const CuratedAlbumsView: React.FC = () => {
 
                         {/* Cột 2: BÀI HÁT (Thumbnail + Title + Artists) */}
                         <div className="flex-1 min-w-0 flex items-center gap-3 pl-3 sm:pl-4 pr-2">
-                          <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-950/90 border border-white/10 shrink-0 shadow-sm flex items-center justify-center">
-                            <img
-                              src={song.coverImage || selectedAlbum.coverImage}
-                              alt={song.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-contain"
-                              onError={(e) => {
-                                e.currentTarget.src = selectedAlbum.coverImage;
-                              }}
-                            />
+                          <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-white/10 shrink-0 shadow-sm bg-zinc-900">
+                            {(song.coverImage || selectedAlbum.coverImage) && (
+                              <img
+                                src={song.coverImage || selectedAlbum.coverImage}
+                                alt={song.title}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  if (selectedAlbum.coverImage && e.currentTarget.src !== selectedAlbum.coverImage) {
+                                    e.currentTarget.src = selectedAlbum.coverImage;
+                                  } else {
+                                    e.currentTarget.style.display = 'none';
+                                  }
+                                }}
+                                className="w-full h-full object-cover"
+                              />
+                            )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <p
@@ -612,19 +594,20 @@ export const CuratedAlbumsView: React.FC = () => {
                     </span>
 
                     {/* Album Cover Thumbnail */}
-                    <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden bg-zinc-950/90 border border-white/10 shrink-0 shadow-md flex items-center justify-center">
+                    <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden border border-white/10 shrink-0 shadow-md bg-zinc-900">
                       <img
-                        src={album.coverImage}
+                        src={album.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80'}
                         alt={album.title}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain"
                         onError={(e) => {
-                          e.currentTarget.src = 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
+                          const fb = 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
+                          if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
                         }}
+                        className="w-full h-full object-cover"
                       />
-                      <div className="absolute inset-0 bg-black/25 group-hover:bg-black/10 transition-colors" />
+                      <div className="absolute inset-0 bg-black/25 group-hover:bg-black/10 transition-colors pointer-events-none" />
                       {isAlbumPlaying && (
-                        <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                        <div className="absolute inset-0 bg-black/55 flex items-center justify-center pointer-events-none">
                           <div className="flex items-end gap-0.5 h-4">
                             <span style={{ backgroundColor: 'var(--color-accent)' }} className="w-1 rounded-full animate-soundwave-1" />
                             <span style={{ backgroundColor: 'var(--color-accent)' }} className="w-1 rounded-full animate-soundwave-2" />

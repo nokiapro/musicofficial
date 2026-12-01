@@ -148,18 +148,13 @@ export const StorePageView: React.FC = () => {
                       {/* Bài hát */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3.5">
-                          <div
-                            className={`w-11 h-11 rounded-xl bg-zinc-950/90 flex items-center justify-center shrink-0 shadow-md relative overflow-hidden border border-white/10`}
-                          >
+                          <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 shadow-md border border-white/10 bg-zinc-900 flex items-center justify-center">
                             {song.coverImage ? (
                               <img
                                 src={song.coverImage}
                                 alt={song.title}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-contain"
-                                onError={(e) => {
-                                  e.currentTarget.style.display = 'none';
-                                }}
+                                className="w-full h-full object-cover"
                               />
                             ) : (
                               <Music className="w-5 h-5 text-white/70" />

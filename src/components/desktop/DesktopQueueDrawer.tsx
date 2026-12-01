@@ -107,18 +107,20 @@ export const DesktopQueueDrawer: React.FC = () => {
                   }}
                 >
                   <div className="flex items-center gap-3 truncate">
-                    <div className="w-10 h-10 rounded-xl overflow-hidden shrink-0 relative border border-white/15 bg-zinc-950/90 shadow flex items-center justify-center">
-                      {currentSong.coverImage ? (
+                    <div className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/15 shadow">
+                      {currentSong.coverImage && (
                         <img
                           src={currentSong.coverImage}
                           alt={currentSong.title}
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-contain"
                           onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="w-full h-full object-cover"
                         />
-                      ) : null}
+                      )}
                       <div
-                        className={`w-full h-full bg-gradient-to-tr ${currentSong.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${currentSong.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                        className={`w-full h-full bg-gradient-to-tr ${currentSong.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${
+                          currentSong.coverImage ? 'absolute inset-0 -z-10' : ''
+                        }`}
                       >
                         {isPlaying ? (
                           <Visualizer barCount={4} height={14} color="#ffffff" />
@@ -168,20 +170,25 @@ export const DesktopQueueDrawer: React.FC = () => {
                       className="flex items-center justify-between p-2 rounded-xl hover:bg-white/[0.06] cursor-pointer group transition-colors"
                     >
                       <div className="flex items-center gap-3 truncate">
-                        <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 relative border border-white/10 bg-zinc-950/90 shadow flex items-center justify-center">
-                          {song.coverImage ? (
+                        <div className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/10 shadow">
+                          {song.coverImage && (
                             <img
                               src={song.coverImage}
                               alt={song.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-contain"
                               onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                              className="w-full h-full object-cover"
                             />
-                          ) : null}
+                          )}
                           <div
-                            className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                            className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${
+                              song.coverImage ? 'absolute inset-0 -z-10' : ''
+                            }`}
                           >
-                            <Play className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity fill-current" />
+                            <Play className="w-4 h-4 text-white fill-current" />
+                          </div>
+                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                            <Play className="w-4 h-4 text-white fill-current" />
                           </div>
                         </div>
                         <div className="truncate">
@@ -241,21 +248,25 @@ export const DesktopQueueDrawer: React.FC = () => {
                     className="flex items-center justify-between p-2 rounded-xl hover:bg-white/5 cursor-pointer group transition-colors"
                   >
                     <div className="flex items-center gap-3 truncate">
-                      <div
-                        className="w-9 h-9 rounded-lg overflow-hidden shrink-0 relative border border-white/10 bg-zinc-950/90 shadow flex items-center justify-center"
-                      >
-                        {song.coverImage ? (
+                      <div className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/10 shadow">
+                        {song.coverImage && (
                           <img
                             src={song.coverImage}
                             alt={song.title}
-                            className="w-full h-full object-contain"
+                            referrerPolicy="no-referrer"
                             onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            className="w-full h-full object-cover"
                           />
-                        ) : null}
+                        )}
                         <div
-                          className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                          className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${
+                            song.coverImage ? 'absolute inset-0 -z-10' : ''
+                          }`}
                         >
-                          <Play className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity fill-current" />
+                          <Play className="w-4 h-4 text-white fill-current" />
+                        </div>
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                          <Play className="w-4 h-4 text-white fill-current" />
                         </div>
                       </div>
                       <div className="truncate">

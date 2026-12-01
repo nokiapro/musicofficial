@@ -398,18 +398,20 @@ export const MobileAppLayout: React.FC = () => {
                         {(idx + 1).toString().padStart(2, '0')}
                       </span>
 
-                      <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow-sm bg-zinc-900 border border-white/10">
-                        {song.coverImage ? (
+                      <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 shadow-sm border border-white/10 bg-zinc-900">
+                        {song.coverImage && (
                           <img
                             src={song.coverImage}
                             alt={song.title}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
                             onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            className="w-full h-full object-cover"
                           />
-                        ) : null}
+                        )}
                         <div
-                          className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                          className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${
+                            song.coverImage ? 'absolute inset-0 -z-10' : ''
+                          }`}
                         >
                           {isCurrent && isPlaying ? (
                             <Pause className="w-4 h-4 text-white fill-current" />
@@ -703,12 +705,23 @@ export const MobileAppLayout: React.FC = () => {
                         {rank === 1 ? <Crown className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /> : rank}
                       </div>
 
-                      <div className="w-9 h-9 rounded-lg overflow-hidden bg-purple-900/40 shrink-0 relative border border-white/10">
-                        {song.coverImage ? (
-                          <img src={song.coverImage} alt={song.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[10px] font-bold text-white/50">XK</div>
+                      <div className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-900">
+                        {song.coverImage && (
+                          <img
+                            src={song.coverImage}
+                            alt={song.title}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            className="w-full h-full object-cover"
+                          />
                         )}
+                        <div
+                          className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-[10px] font-bold text-white/50 ${
+                            song.coverImage ? 'absolute inset-0 -z-10' : ''
+                          }`}
+                        >
+                          XK
+                        </div>
                       </div>
 
                       <div className="truncate">
@@ -849,18 +862,20 @@ export const MobileAppLayout: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1 truncate">
-                        <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-900 shadow relative">
-                          {song.coverImage ? (
+                        <div className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 shadow bg-zinc-900">
+                          {song.coverImage && (
                             <img
                               src={song.coverImage}
                               alt={song.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
                               onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                              className="w-full h-full object-cover"
                             />
-                          ) : null}
+                          )}
                           <div
-                            className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-[10px] font-bold text-white/60 ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                            className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-[10px] font-bold text-white/60 ${
+                              song.coverImage ? 'absolute inset-0 -z-10' : ''
+                            }`}
                           >
                             XK
                           </div>
@@ -1077,18 +1092,20 @@ export const MobileAppLayout: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1 truncate">
-                        <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-900 shadow relative">
-                          {song.coverImage ? (
+                        <div className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 shadow bg-zinc-900">
+                          {song.coverImage && (
                             <img
                               src={song.coverImage}
                               alt={song.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
                               onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                              className="w-full h-full object-cover"
                             />
-                          ) : null}
+                          )}
                           <div
-                            className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-[10px] font-bold text-white/60 ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                            className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-[10px] font-bold text-white/60 ${
+                              song.coverImage ? 'absolute inset-0 -z-10' : ''
+                            }`}
                           >
                             XK
                           </div>

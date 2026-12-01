@@ -991,18 +991,19 @@ export const AdminPageView: React.FC = () => {
                         <span className="w-5 text-center font-mono text-[11px] text-white/40 font-bold shrink-0">
                           {song.stt || i + 1}
                         </span>
-                        <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-white/10 bg-zinc-900 relative">
+                        <div className="w-12 h-12 rounded-lg overflow-hidden shrink-0 border border-white/10 relative">
                           {song.coverImage ? (
                             <img
                               src={song.coverImage}
                               alt={song.title}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
                             />
-                          ) : null}
-                          <div className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}>
-                            <Music2 className="w-5 h-5 text-white/60" />
-                          </div>
+                          ) : (
+                            <div className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center`}>
+                              <Music2 className="w-5 h-5 text-white/60" />
+                            </div>
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-1.5">
@@ -1090,18 +1091,19 @@ export const AdminPageView: React.FC = () => {
                           </td>
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-2.5">
-                              <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-900 relative">
+                              <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/10 relative">
                                 {song.coverImage ? (
                                   <img
                                     src={song.coverImage}
                                     alt={song.title}
+                                    referrerPolicy="no-referrer"
                                     className="w-full h-full object-cover"
-                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                   />
-                                ) : null}
-                                <div className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}>
-                                  <Music2 className="w-4 h-4 text-white/60" />
-                                </div>
+                                ) : (
+                                  <div className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center`}>
+                                    <Music2 className="w-4 h-4 text-white/60" />
+                                  </div>
+                                )}
                               </div>
                               <div className="truncate">
                                 <p className="font-bold text-white truncate max-w-xs">{song.title}</p>
@@ -2242,13 +2244,13 @@ service firebase.storage {
                 <div className="space-y-3 p-3.5 sm:p-4 rounded-2xl bg-white/[0.02] border border-white/5">
                   <label className="block text-xs font-bold text-white/90">Ảnh Logo Trang Web (Logo URL / Upload)</label>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="w-14 h-14 rounded-2xl overflow-hidden border border-white/20 bg-black/40 flex items-center justify-center shrink-0 shadow-md">
+                    <div className="w-14 h-14 rounded-2xl overflow-hidden border border-white/20 bg-white/5 flex items-center justify-center shrink-0 shadow-md">
                       {logoUrlInput ? (
                         <img
                           src={logoUrlInput}
                           alt="Logo Preview"
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
                         />
                       ) : (
                         <Globe className="w-6 h-6 text-white/40" />
@@ -2275,13 +2277,13 @@ service firebase.storage {
                 <div className="space-y-3 p-3.5 sm:p-4 rounded-2xl bg-white/[0.02] border border-white/5">
                   <label className="block text-xs font-bold text-white/90">Ảnh Icon Tab / Favicon (.ico, .png)</label>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="w-14 h-14 rounded-2xl overflow-hidden border border-white/20 bg-black/40 flex items-center justify-center shrink-0 shadow-md">
+                    <div className="w-14 h-14 rounded-2xl overflow-hidden border border-white/20 bg-white/5 flex items-center justify-center shrink-0 shadow-md">
                       {faviconUrlInput ? (
                         <img
                           src={faviconUrlInput}
                           alt="Favicon Preview"
-                          className="w-8 h-8 object-contain"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          referrerPolicy="no-referrer"
+                          className="w-8 h-8 object-cover rounded"
                         />
                       ) : (
                         <Globe className="w-6 h-6 text-white/40" />
@@ -2676,13 +2678,13 @@ service firebase.storage {
                     placeholder="https://example.com/anh-bia-bai-hat.jpg"
                     className="flex-1 bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white text-[11px] font-mono focus:outline-none focus:border-[#9b4de0]"
                   />
-                  <div className="w-11 h-11 rounded-xl border border-white/10 bg-black/50 overflow-hidden shrink-0 flex items-center justify-center relative">
+                  <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 bg-white/5 flex items-center justify-center shrink-0">
                     {coverImage.trim() ? (
                       <img
                         src={coverImage.trim()}
                         alt="Preview"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
-                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
                       />
                     ) : (
                       <span className="text-[9px] text-white/30 text-center leading-tight">Chưa có ảnh</span>

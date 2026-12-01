@@ -349,20 +349,23 @@ export const MobileFullPlayerModal: React.FC = () => {
               <div className="glass-panel w-full max-w-sm mx-auto p-5 rounded-3xl space-y-4">
                 {/* Top Row: Cover + Title, Artist, Real-time Likes, Real-time Listens */}
                 <div className="flex items-center gap-3.5">
-                  <div className="w-16 h-16 rounded-2xl overflow-hidden border border-white/15 bg-zinc-950/90 shrink-0 shadow-lg relative flex items-center justify-center">
-                    {currentSong.coverImage ? (
+                  <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-white/15 shrink-0 shadow-lg bg-zinc-900">
+                    {currentSong.coverImage && (
                       <img
                         src={currentSong.coverImage}
                         alt={currentSong.title}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain"
                         onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="w-full h-full object-cover"
                       />
-                    ) : (
-                      <div className="w-full h-full bg-gradient-to-tr from-purple-600 to-indigo-800 flex items-center justify-center font-bold text-xs text-white/60">
-                        XK
-                      </div>
                     )}
+                    <div
+                      className={`w-full h-full bg-gradient-to-tr from-purple-600 to-indigo-800 flex items-center justify-center font-bold text-xs text-white/60 ${
+                        currentSong.coverImage ? 'absolute inset-0 -z-10' : ''
+                      }`}
+                    >
+                      XK
+                    </div>
                   </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="font-display text-base font-extrabold text-[var(--text-primary)] truncate leading-snug">
@@ -435,7 +438,7 @@ export const MobileFullPlayerModal: React.FC = () => {
               </div>
             </div>
 
-            {/* SLIDE 2 (CENTER): ẢNH BÌA (ĐĨA XOAY TRÒN + ẢNH NẰM GỌN KHÔNG MẤT CHI TIẾT) */}
+            {/* SLIDE 2 (CENTER): ĐĨA XOAY TRÒN (Spinning Disc) */}
             <div className="w-1/3 h-full flex flex-col items-center justify-center px-4 py-2 overflow-hidden">
               <div className="relative flex items-center justify-center">
                 <div
@@ -448,61 +451,24 @@ export const MobileFullPlayerModal: React.FC = () => {
                 />
                 <div
                   onClick={togglePlay}
-                  className="relative w-[min(78vw,310px)] h-[min(78vw,310px)] aspect-square rounded-full shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/20 flex items-center justify-center p-1 bg-zinc-950 cursor-pointer select-none"
+                  style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
+                  className="relative w-[min(76vw,300px)] h-[min(76vw,300px)] rounded-full overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/20 flex items-center justify-center bg-zinc-950 cursor-pointer select-none animate-spin-slow"
                 >
-                  {/* Thin outer subtle ring */}
-                  <div className="absolute inset-1 rounded-full border border-white/10 pointer-events-none" />
-
-                  {/* Spinning Vinyl Disc */}
-                  <div
-                    style={{
-                      animation: 'spinSlow 20s linear infinite',
-                      animationPlayState: isPlaying ? 'running' : 'paused',
-                    }}
-                    className="w-full h-full rounded-full bg-zinc-950 flex items-center justify-center overflow-hidden shadow-inner relative"
-                  >
-                    {currentSong.coverImage && (
-                      <img
-                        src={currentSong.coverImage}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
-                        className="absolute inset-0 w-full h-full object-cover blur-2xl scale-125 opacity-90 pointer-events-none"
-                      />
-                    )}
-
-                    {/* Full-size uncropped artwork seamlessly blended into the circle with zero square border */}
-                    <div
-                      className="relative z-10 w-[90%] h-[90%] flex items-center justify-center overflow-hidden"
-                      style={{
-                        maskImage: 'linear-gradient(to right, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                        WebkitMaskImage: 'linear-gradient(to right, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                      }}
-                    >
-                      <div
-                        className="w-full h-full flex items-center justify-center"
-                        style={{
-                          maskImage: 'linear-gradient(to bottom, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 1.5%, #000 98.5%, transparent 100%)',
-                        }}
-                      >
-                        {currentSong.coverImage ? (
-                          <img
-                            src={currentSong.coverImage}
-                            alt={currentSong.title}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-contain"
-                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                          />
-                        ) : (
-                          <Disc3 className="w-24 h-24 text-white/70" />
-                        )}
-                      </div>
+                  {currentSong.coverImage ? (
+                    <img
+                      src={currentSong.coverImage}
+                      alt={currentSong.title}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className={`w-full h-full bg-gradient-to-tr ${currentSong.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center`}>
+                      <Disc3 className="w-24 h-24 text-white/70" />
                     </div>
-
-                    {/* Specular light sheen for vinyl spin effect */}
-                    <div className="absolute inset-0 z-20 rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,rgba(255,255,255,0.18)_90deg,transparent_180deg,rgba(255,255,255,0.18)_270deg,transparent_360deg)] pointer-events-none opacity-45" />
-                  </div>
+                  )}
+                  {/* Subtle vinyl center ring */}
+                  <div className="absolute inset-0 rounded-full ring-1 ring-inset ring-white/15 pointer-events-none" />
                 </div>
               </div>
             </div>
@@ -890,18 +856,20 @@ export const MobileFullPlayerModal: React.FC = () => {
                         className="flex items-center justify-between p-2.5 rounded-xl hover:opacity-90 cursor-pointer border gap-2.5 transition-all"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1 truncate">
-                          <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-zinc-950/90 shadow relative flex items-center justify-center">
-                            {song.coverImage ? (
+                          <div className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 shadow bg-zinc-900">
+                            {song.coverImage && (
                               <img
                                 src={song.coverImage}
                                 alt={song.title}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-contain"
                                 onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                className="w-full h-full object-cover"
                               />
-                            ) : null}
+                            )}
                             <div
-                              className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-[10px] font-bold text-white/60 ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                              className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-[10px] font-bold text-white/60 ${
+                                song.coverImage ? 'absolute inset-0 -z-10' : ''
+                              }`}
                             >
                               XK
                             </div>

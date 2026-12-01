@@ -524,14 +524,12 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                 <ArrowLeft className="w-4 h-4" />
               </button>
 
-              <div className="w-14 h-14 rounded-xl overflow-hidden bg-zinc-800 border border-white/10 shrink-0 shadow-md">
+              <div className="w-14 h-14 rounded-xl overflow-hidden border border-white/10 shrink-0 shadow-md bg-white/5 flex items-center justify-center">
                 <img
-                  src={activeAlbum.coverImage}
+                  src={activeAlbum.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80'}
                   alt={activeAlbum.title}
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.src = 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
-                  }}
                 />
               </div>
 
@@ -666,15 +664,17 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                         </button>
 
                         {/* Song Cover Thumbnail */}
-                        <div className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl overflow-hidden bg-zinc-800 border border-white/10 shrink-0 relative shadow-sm">
-                          <img
-                            src={song.coverImage || activeAlbum.coverImage}
-                            alt={song.title}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.src = activeAlbum.coverImage;
-                            }}
-                          />
+                        <div className="w-11 h-11 sm:w-10 sm:h-10 rounded-lg overflow-hidden border border-white/10 shrink-0 bg-white/5 flex items-center justify-center shadow-sm">
+                          {song.coverImage || activeAlbum.coverImage ? (
+                            <img
+                              src={song.coverImage || activeAlbum.coverImage}
+                              alt={song.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Music2 className="w-4 h-4 text-white/50" />
+                          )}
                         </div>
 
                         {/* Title and Artists */}
@@ -873,14 +873,12 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                     <div className="space-y-3">
                       {/* Album Header: Cover + Info */}
                       <div className="flex items-start gap-3">
-                        <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-zinc-800 border border-white/10 shrink-0 shadow-md">
+                        <div className="w-16 h-16 rounded-xl overflow-hidden border border-white/10 shrink-0 shadow-md bg-white/5 flex items-center justify-center">
                           <img
-                            src={album.coverImage}
+                            src={album.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80'}
                             alt={album.title}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.src = 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
-                            }}
                           />
                         </div>
 
@@ -991,12 +989,17 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
             </div>
 
             <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-800 shrink-0">
-                <img
-                  src={activeAlbumToDelete.coverImage}
-                  alt={activeAlbumToDelete.title}
-                  className="w-full h-full object-cover"
-                />
+              <div className="w-12 h-12 rounded-xl overflow-hidden border border-white/10 shrink-0 bg-white/5 flex items-center justify-center">
+                {activeAlbumToDelete.coverImage ? (
+                  <img
+                    src={activeAlbumToDelete.coverImage}
+                    alt={activeAlbumToDelete.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <ImageIcon className="w-5 h-5 text-white/40" />
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-white truncate">{activeAlbumToDelete.title}</p>
@@ -1179,15 +1182,13 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
               <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
                 <label className="block text-white/80 font-bold">Ảnh Bìa Album (Cover Art)</label>
                 <div className="flex items-center gap-3">
-                  <div className="w-16 h-16 rounded-xl overflow-hidden bg-black/50 border border-white/20 shrink-0 shadow-md flex items-center justify-center">
+                  <div className="w-16 h-16 rounded-xl overflow-hidden border border-white/20 shrink-0 shadow-md bg-white/5 flex items-center justify-center">
                     {albumCoverImage ? (
                       <img
                         src={albumCoverImage}
                         alt="Cover Preview"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
                       />
                     ) : (
                       <ImageIcon className="w-6 h-6 text-white/40" />
@@ -1386,15 +1387,13 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                   </button>
                 </div>
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl overflow-hidden bg-black/40 border border-white/15 shrink-0 flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-xl overflow-hidden border border-white/15 shrink-0 bg-white/5 flex items-center justify-center">
                     {songCoverImage || activeAlbum?.coverImage ? (
                       <img
                         src={songCoverImage || activeAlbum?.coverImage}
                         alt="Cover preview"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
                       />
                     ) : (
                       <ImageIcon className="w-5 h-5 text-white/40" />
@@ -1568,12 +1567,17 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
 
             {/* Song Info Card */}
             <div className="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-3 shrink-0">
-              <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-800 border border-white/10 shrink-0">
-                <img
-                  src={activeSongToMove.coverImage || activeAlbum?.coverImage}
-                  alt={activeSongToMove.title}
-                  className="w-full h-full object-cover"
-                />
+              <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 shrink-0 bg-white/5 flex items-center justify-center">
+                {activeSongToMove.coverImage || activeAlbum?.coverImage ? (
+                  <img
+                    src={activeSongToMove.coverImage || activeAlbum?.coverImage}
+                    alt={activeSongToMove.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Music2 className="w-5 h-5 text-white/40" />
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-white truncate">{activeSongToMove.title}</p>
@@ -1603,15 +1607,12 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                             : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.07] hover:border-white/20'
                         }`}
                       >
-                        <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-800 border border-white/10 shrink-0">
+                        <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 shrink-0 bg-white/5 flex items-center justify-center">
                           <img
-                            src={target.coverImage}
+                            src={target.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80'}
                             alt={target.title}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.src =
-                                'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
-                            }}
                           />
                         </div>
                         <div className="min-w-0 flex-1">

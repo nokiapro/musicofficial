@@ -148,20 +148,20 @@ export const DesktopPlayerBar: React.FC = () => {
               style={{ backgroundColor: 'var(--color-accent)' }}
             />
           )}
-          <div className="relative w-14 h-14 rounded-2xl bg-zinc-950/90 border border-white/15 p-0.5 flex items-center justify-center shrink-0 shadow-xl overflow-hidden">
-            {currentSong?.coverImage ? (
+          <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-white/15 shrink-0 shadow-xl bg-zinc-900">
+            {currentSong?.coverImage && (
               <img
                 src={currentSong.coverImage}
-                alt={currentSong.title}
+                alt={currentSong.title || 'Chưa chọn bài hát'}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-contain rounded-[13px]"
                 onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                className="w-full h-full object-cover"
               />
-            ) : null}
+            )}
             <div
-              className={`w-full h-full rounded-[13px] bg-gradient-to-tr ${
+              className={`w-full h-full bg-gradient-to-tr ${
                 currentSong?.coverGradient || 'from-purple-600 to-indigo-800'
-              } flex items-center justify-center overflow-hidden ${currentSong?.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+              } ${currentSong?.coverImage ? 'absolute inset-0 -z-10' : ''}`}
             />
           </div>
         </div>

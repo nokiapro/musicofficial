@@ -197,20 +197,25 @@ export const DesktopHeader: React.FC = () => {
                       className="flex items-center justify-between p-2 rounded-xl hover:bg-white/[0.08] cursor-pointer group transition-colors"
                     >
                       <div className="flex items-center gap-3 truncate">
-                        <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 relative border border-white/10 bg-zinc-900 shadow-md">
-                          {song.coverImage ? (
+                        <div className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 shadow-md">
+                          {song.coverImage && (
                             <img
                               src={song.coverImage}
                               alt={song.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
                               onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                              className="w-full h-full object-cover"
                             />
-                          ) : null}
+                          )}
                           <div
-                            className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                            className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${
+                              song.coverImage ? 'absolute inset-0 -z-10' : ''
+                            }`}
                           >
-                            <Play className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity fill-current" />
+                            <Play className="w-4 h-4 text-white fill-current" />
+                          </div>
+                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                            <Play className="w-4 h-4 text-white fill-current" />
                           </div>
                         </div>
                         <div className="truncate">
@@ -291,17 +296,15 @@ export const DesktopHeader: React.FC = () => {
               className="relative w-9 h-9 rounded-full overflow-hidden border border-white/20 bg-zinc-900 shrink-0 flex items-center justify-center shadow-md cursor-pointer hover:ring-2 hover:ring-[var(--color-accent)] transition-all"
               title={`${currentUser.displayName || 'Tài khoản'} - Bấm để chỉnh sửa tài khoản & avatar`}
             >
-              {currentUser.avatarUrl ? (
+              {currentUser.avatarUrl && (
                 <img
                   src={currentUser.avatarUrl}
-                  alt={currentUser.displayName}
+                  alt={currentUser.displayName || 'Avatar'}
                   referrerPolicy="no-referrer"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   className="w-full h-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
                 />
-              ) : null}
+              )}
               <div
                 className={`w-full h-full bg-gradient-to-tr from-purple-600 to-pink-600 flex items-center justify-center text-white font-bold text-xs ${
                   currentUser.avatarUrl ? 'absolute inset-0 -z-10' : ''

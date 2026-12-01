@@ -272,18 +272,16 @@ export const DesktopSidebar: React.FC = () => {
           >
             <div className="flex items-center gap-3 min-w-0 flex-1">
               {/* User Avatar */}
-              <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-white/15 bg-zinc-900 shrink-0 flex items-center justify-center shadow-sm">
-                {currentUser?.avatarUrl ? (
+              <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-white/15 bg-zinc-900 shrink-0 shadow-sm flex items-center justify-center">
+                {currentUser?.avatarUrl && (
                   <img
                     src={currentUser.avatarUrl}
-                    alt={currentUser.displayName}
+                    alt={currentUser.displayName || 'Avatar'}
                     referrerPolicy="no-referrer"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                     className="w-full h-full object-cover"
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                    }}
                   />
-                ) : null}
+                )}
                 <div
                   className={`w-full h-full bg-gradient-to-tr from-purple-600 to-pink-600 flex items-center justify-center text-white font-bold text-xs ${
                     currentUser?.avatarUrl ? 'absolute inset-0 -z-10' : ''

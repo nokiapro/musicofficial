@@ -626,12 +626,12 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
 
                     {/* Cover & Title */}
                     <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden bg-zinc-950/90 border border-white/10 shadow-sm flex items-center justify-center">
+                      <div className="relative h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-white/10 shadow-sm bg-zinc-900">
                         <img
                           src={song.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=80'}
                           alt={song.title}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-contain"
+                          className="h-full w-full object-cover"
                         />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -781,7 +781,7 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
-                <div className="absolute inset-0 bg-black/25 opacity-0 transition-opacity group-hover:opacity-100 flex items-center justify-center">
+                <div className="absolute inset-0 bg-black/25 opacity-0 transition-opacity group-hover:opacity-100 flex items-center justify-center pointer-events-none">
                   <div className="accent-glow-btn rounded-full p-2.5 text-white shadow-lg">
                     <Play className="h-4 w-4 fill-white ml-0.5" />
                   </div>

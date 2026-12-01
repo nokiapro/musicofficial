@@ -61,7 +61,9 @@ export const InteractionSplash: React.FC = () => {
           <img
             src={splashLogo}
             alt={splashName || 'Logo'}
+            referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
+            className="w-full h-full object-cover rounded-full border-4 border-white/80 shadow-2xl bg-white"
           />
         ) : (
           <div className="w-full h-full rounded-full border-4 border-white/80 shadow-2xl bg-gradient-to-tr from-purple-600 via-pink-600 to-amber-500 flex items-center justify-center">

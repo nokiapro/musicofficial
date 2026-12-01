@@ -304,13 +304,24 @@ export const DesktopLibraryPage: React.FC = () => {
                     {idx + 1}
                   </span>
                   <div className="flex-1 flex items-center gap-3.5 truncate pr-4">
-                    <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-950/90 border border-white/10 shrink-0 relative shadow-md flex items-center justify-center">
-                      {song.coverImage ? (
-                        <img src={song.coverImage} alt={song.title} referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs font-bold text-white/60">XK</div>
+                    <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-white/10 bg-zinc-900 shrink-0 shadow-md">
+                      {song.coverImage && (
+                        <img
+                          src={song.coverImage}
+                          alt={song.title}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="w-full h-full object-cover"
+                        />
                       )}
-                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div
+                        className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-xs font-bold text-white/60 ${
+                          song.coverImage ? 'absolute inset-0 -z-10' : ''
+                        }`}
+                      >
+                        XK
+                      </div>
+                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
                         <Play className="w-4 h-4 text-white fill-white" />
                       </div>
                     </div>
@@ -607,12 +618,23 @@ export const DesktopLibraryPage: React.FC = () => {
                     #{idx + 1}
                   </span>
                   <div className="flex-1 flex items-center gap-3.5 truncate pr-4">
-                    <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-950/90 border border-white/10 shrink-0 relative shadow-md flex items-center justify-center">
-                      {song.coverImage ? (
-                        <img src={song.coverImage} alt={song.title} referrerPolicy="no-referrer" className="w-full h-full object-contain" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs font-bold text-white/60">XK</div>
+                    <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-white/10 bg-zinc-900 shrink-0 shadow-md">
+                      {song.coverImage && (
+                        <img
+                          src={song.coverImage}
+                          alt={song.title}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          className="w-full h-full object-cover"
+                        />
                       )}
+                      <div
+                        className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center text-xs font-bold text-white/60 ${
+                          song.coverImage ? 'absolute inset-0 -z-10' : ''
+                        }`}
+                      >
+                        XK
+                      </div>
                     </div>
                     <div className="truncate">
                       <p

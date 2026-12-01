@@ -365,18 +365,20 @@ export const DesktopChartPage: React.FC = () => {
 
                 {/* Song info & Cover */}
                 <div className="flex items-center gap-3 min-w-0 pr-2">
-                  <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow-md border border-white/10 bg-zinc-950/90 flex items-center justify-center">
-                    {song.coverImage ? (
+                  <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 shadow-md border border-white/10">
+                    {song.coverImage && (
                       <img
                         src={song.coverImage}
                         alt={song.title}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain"
                         onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="w-full h-full object-cover"
                       />
-                    ) : null}
+                    )}
                     <div
-                      className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${song.coverImage ? 'absolute inset-0 -z-10' : ''}`}
+                      className={`w-full h-full bg-gradient-to-tr ${song.coverGradient || 'from-purple-600 to-indigo-800'} flex items-center justify-center ${
+                        song.coverImage ? 'absolute inset-0 -z-10' : ''
+                      }`}
                     >
                       <Play className={`w-4 h-4 text-white ${isCurrent && isPlaying ? 'hidden' : 'opacity-0 group-hover:opacity-100 transition-opacity'}`} />
                     </div>

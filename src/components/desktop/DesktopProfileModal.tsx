@@ -180,16 +180,15 @@ export const DesktopProfileModal: React.FC<DesktopProfileModalProps> = ({ isOpen
             <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5">
                 <div className="relative w-14 h-14 rounded-full overflow-hidden border-2 border-[#9b4de0] bg-zinc-900 shrink-0 shadow">
-                  {currentUser.avatarUrl ? (
+                  {currentUser.avatarUrl && (
                     <img
                       src={currentUser.avatarUrl}
-                      alt={currentUser.displayName}
+                      alt={currentUser.displayName || 'Avatar'}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
                       className="w-full h-full object-cover"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
                     />
-                  ) : null}
+                  )}
                   <div
                     className={`w-full h-full bg-gradient-to-tr from-[#9b4de0] to-indigo-700 flex items-center justify-center text-white font-black text-lg ${
                       currentUser.avatarUrl ? 'absolute inset-0 -z-10' : ''
@@ -237,10 +236,8 @@ export const DesktopProfileModal: React.FC<DesktopProfileModalProps> = ({ isOpen
                     <img
                       src={avatarPreview || avatarUrlInput.trim()}
                       alt="Preview"
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
                     />
                   </div>
                   <div className="flex-1 min-w-0">

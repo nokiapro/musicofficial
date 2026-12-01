@@ -287,11 +287,12 @@ export const AdminArtistBiosTab: React.FC = () => {
                     <img
                       src={artist.avatarUrl}
                       alt={artist.name}
-                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
                       onError={(e) => {
-                        e.currentTarget.src =
+                        (e.currentTarget as HTMLImageElement).src =
                           'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80';
                       }}
+                      className="w-full h-full object-cover"
                     />
                   </div>
 
@@ -483,14 +484,14 @@ export const AdminArtistBiosTab: React.FC = () => {
                   />
                   {avatarUrl && (
                     <div className="mt-1.5 flex items-center gap-2">
-                      <img
-                        src={avatarUrl}
-                        alt="Preview"
-                        className="w-9 h-9 rounded-full object-cover border border-white/20"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                      />
+                      <div className="w-9 h-9 rounded-full overflow-hidden border border-white/20 shrink-0">
+                        <img
+                          src={avatarUrl}
+                          alt="Preview"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
                       <span className="text-[10px] text-white/40">Xem trước ảnh đại diện</span>
                     </div>
                   )}
