@@ -3,8 +3,9 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, on
 import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
 import { auth } from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
-import { MusicService, mergeDailyCheckInStates, normalizeLegacyLogoUrl } from '../services/musicService';
+import { MusicService, mergeDailyCheckInStates, normalizeLegacyLogoUrl, LEGACY_DEMO_ARTIST_IDS, isUntouchedLegacyDemoArtistBio } from '../services/musicService';
 import { calculateDailyCheckInReward, CheckInRewardBreakdown, getVietnamDateParts, getYesterdayVietnamKey } from '../utils/vietnamHolidays';
+import { buildAutoArtistBio, extractCatalogArtists, normalizeArtistKey, parseArtistNames } from '../utils/artistUtils';
 
 // Danh sách Super Admin toàn quyền vĩnh viễn
 // Bạn có thể thêm bất kỳ email nào vào mảng này để có toàn quyền như Admin chính!
@@ -212,6 +213,10 @@ interface MusicContextType {
   navigateToArtist: (artistName: string) => void;
   upsertArtistBio: (bio: ArtistBio) => Promise<void>;
   deleteArtistBio: (id: string) => Promise<void>;
+  syncArtistsFromCatalog: (force?: boolean) => Promise<{ created: number; removedDemos: number }>;
+  adminArtistJumpTarget: ArtistBio | null;
+  openArtistEditInAdmin: (artist: ArtistBio) => void;
+  clearAdminArtistJumpTarget: () => void;
 
   // Daily Check-In (Điểm danh hằng ngày + thưởng ngày lễ)
   dailyCheckInState: DailyCheckInState;
@@ -484,7 +489,18 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Artist Biographies (Tiểu Sử Ca Sĩ)
   const [artistBios, setArtistBios] = useState<ArtistBio[]>([]);
+  const artistBiosRef = useRef<ArtistBio[]>([]);
+  const hasLoadedArtistBiosRef = useRef<boolean>(false);
+  const suppressedAutoArtistKeysRef = useRef<Set<string>>(new Set());
+  const pendingDemoDeletesRef = useRef<Set<string>>(new Set());
+  const pendingAutoUpsertsRef = useRef<Map<string, ArtistBio>>(new Map());
+  const isSyncingCatalogArtistsRef = useRef<boolean>(false);
   const [selectedArtistName, setSelectedArtistName] = useState<string | null>(null);
+  const [adminArtistJumpTarget, setAdminArtistJumpTarget] = useState<ArtistBio | null>(null);
+
+  useEffect(() => {
+    artistBiosRef.current = artistBios;
+  }, [artistBios]);
 
   const navigateToArtist = (artistName: string) => {
     const cleanName = (artistName || '').trim();
@@ -494,28 +510,203 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setActiveMobileTab('artists');
   };
 
+  const openArtistEditInAdmin = (artist: ArtistBio) => {
+    setAdminArtistJumpTarget(artist);
+    setActiveDesktopTab('admin');
+    setActiveMobileTab('admin');
+  };
+
+  const clearAdminArtistJumpTarget = () => {
+    setAdminArtistJumpTarget(null);
+  };
+
+  const isCurrentUserAdmin = () =>
+    Boolean(
+      currentUser?.role === 'admin' ||
+        isSuperAdminEmail(currentUser?.email) ||
+        (auth.currentUser?.email && isSuperAdminEmail(auth.currentUser.email))
+    );
+
   const upsertArtistBio = async (bio: ArtistBio) => {
-    await MusicService.upsertArtistBio(bio);
+    const key = normalizeArtistKey(bio.name);
+    if (key) {
+      suppressedAutoArtistKeysRef.current.delete(key);
+    }
+    pendingAutoUpsertsRef.current.delete(bio.id);
+
+    const res = await MusicService.upsertArtistBio(bio);
+    if (!res.success && res.error) {
+      throw new Error(res.error);
+    }
     setArtistBios((prev) => {
-      const idx = prev.findIndex((b) => b.id === bio.id || b.name.toLowerCase() === bio.name.toLowerCase());
+      const idx = prev.findIndex(
+        (b) => b.id === bio.id || normalizeArtistKey(b.name) === key
+      );
+      let updated: ArtistBio[];
       if (idx >= 0) {
-        const updated = [...prev];
+        updated = [...prev];
         updated[idx] = bio;
-        return updated;
+      } else {
+        updated = [...prev, bio];
       }
-      return [...prev, bio];
+      artistBiosRef.current = updated;
+      return updated;
     });
   };
 
   const deleteArtistBio = async (id: string) => {
-    await MusicService.deleteArtistBio(id);
-    setArtistBios((prev) => prev.filter((b) => b.id !== id));
-    if (selectedArtistName) {
-      const deleted = artistBios.find((b) => b.id === id);
-      if (deleted && deleted.name.toLowerCase() === selectedArtistName.toLowerCase()) {
-        setSelectedArtistName(null);
+    const target = artistBiosRef.current.find((b) => b.id === id);
+    if (target) {
+      const key = normalizeArtistKey(target.name);
+      if (key) {
+        suppressedAutoArtistKeysRef.current.add(key);
       }
     }
+    pendingAutoUpsertsRef.current.delete(id);
+    pendingDemoDeletesRef.current.delete(id);
+
+    await MusicService.deleteArtistBio(id);
+    setArtistBios((prev) => {
+      const updated = prev.filter((b) => b.id !== id);
+      artistBiosRef.current = updated;
+      return updated;
+    });
+    if (selectedArtistName && target && normalizeArtistKey(target.name) === normalizeArtistKey(selectedArtistName)) {
+      setSelectedArtistName(null);
+    }
+  };
+
+  const ensureArtistsFromStrings = async (artistsStr?: string, coverImage?: string) => {
+    const names = parseArtistNames(artistsStr);
+    if (names.length === 0) return;
+
+    const current = artistBiosRef.current;
+    const validExistingKeys = new Set(
+      current
+        .filter((b) => !isUntouchedLegacyDemoArtistBio(b))
+        .map((b) => normalizeArtistKey(b.name))
+    );
+
+    const newlyCreated: ArtistBio[] = [];
+    for (const rawName of names) {
+      const key = normalizeArtistKey(rawName);
+      if (!key) continue;
+      suppressedAutoArtistKeysRef.current.delete(key);
+      if (validExistingKeys.has(key)) continue;
+      validExistingKeys.add(key);
+      newlyCreated.push(buildAutoArtistBio(rawName, coverImage));
+    }
+
+    if (newlyCreated.length === 0) return;
+
+    const createdKeys = new Set(newlyCreated.map((b) => normalizeArtistKey(b.name)));
+    const nextList = [
+      ...current.filter(
+        (b) => !(isUntouchedLegacyDemoArtistBio(b) && createdKeys.has(normalizeArtistKey(b.name)))
+      ),
+      ...newlyCreated,
+    ];
+    artistBiosRef.current = nextList;
+    setArtistBios(nextList);
+
+    const canPersist = isCurrentUserAdmin();
+    for (const b of newlyCreated) {
+      if (canPersist) {
+        await MusicService.upsertArtistBio(b).catch(() => {
+          pendingAutoUpsertsRef.current.set(b.id, b);
+        });
+      } else {
+        pendingAutoUpsertsRef.current.set(b.id, b);
+      }
+    }
+  };
+
+  const syncArtistsFromCatalog = async (
+    force: boolean = false
+  ): Promise<{ created: number; removedDemos: number }> => {
+    if (isSyncingCatalogArtistsRef.current) {
+      return { created: 0, removedDemos: 0 };
+    }
+    if (force) {
+      suppressedAutoArtistKeysRef.current.clear();
+    }
+
+    const songsPool = songsRef.current;
+    const albumsPool = exclusiveAlbumsRef.current;
+    const catalogArtists = extractCatalogArtists(songsPool, albumsPool);
+    const catalogKeys = new Set(catalogArtists.map((a) => a.key));
+    const currentBios = artistBiosRef.current;
+
+    const demosToRemove = currentBios.filter(
+      (b) =>
+        LEGACY_DEMO_ARTIST_IDS.has(b.id) &&
+        (isUntouchedLegacyDemoArtistBio(b) || !catalogKeys.has(normalizeArtistKey(b.name)))
+    );
+
+    const demoRemoveIds = new Set(demosToRemove.map((b) => b.id));
+    const keptBios = currentBios.filter((b) => !demoRemoveIds.has(b.id));
+    const existingKeys = new Set(keptBios.map((b) => normalizeArtistKey(b.name)));
+
+    const newBios: ArtistBio[] = [];
+    for (const art of catalogArtists) {
+      if (!existingKeys.has(art.key) && !suppressedAutoArtistKeysRef.current.has(art.key)) {
+        existingKeys.add(art.key);
+        newBios.push(buildAutoArtistBio(art.name, art.sampleCover));
+      }
+    }
+
+    for (const demo of demosToRemove) {
+      pendingDemoDeletesRef.current.add(demo.id);
+    }
+    for (const created of newBios) {
+      pendingAutoUpsertsRef.current.set(created.id, created);
+    }
+
+    if (demosToRemove.length > 0 || newBios.length > 0) {
+      const nextBios = [...keptBios, ...newBios];
+      artistBiosRef.current = nextBios;
+      setArtistBios(nextBios);
+    }
+
+    const canPersist = isCurrentUserAdmin();
+    if (
+      canPersist &&
+      (pendingDemoDeletesRef.current.size > 0 || pendingAutoUpsertsRef.current.size > 0)
+    ) {
+      isSyncingCatalogArtistsRef.current = true;
+      try {
+        const idsToDelete = Array.from(pendingDemoDeletesRef.current);
+        if (idsToDelete.length > 0) {
+          await Promise.all(
+            idsToDelete.map(async (id) => {
+              try {
+                await MusicService.deleteArtistBio(id);
+                pendingDemoDeletesRef.current.delete(id);
+              } catch {}
+            })
+          );
+        }
+
+        const biosToSave = Array.from(pendingAutoUpsertsRef.current.values());
+        if (biosToSave.length > 0) {
+          await Promise.all(
+            biosToSave.map(async (bio) => {
+              const res = await MusicService.upsertArtistBio(bio);
+              if (res.success) {
+                pendingAutoUpsertsRef.current.delete(bio.id);
+              }
+            })
+          );
+        }
+      } finally {
+        isSyncingCatalogArtistsRef.current = false;
+      }
+    }
+
+    return {
+      created: newBios.length,
+      removedDemos: demosToRemove.length,
+    };
   };
 
   const canGoBack = Boolean(selectedAlbum) || Boolean(selectedArtistName) || Boolean(selectedPlaylist) || tabHistoryIndex > 0;
@@ -972,7 +1163,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
 
     const unsubscribeArtistBios = MusicService.subscribeToArtistBios((updatedBios) => {
-      setArtistBios(updatedBios || []);
+      hasLoadedArtistBiosRef.current = true;
+      const list = updatedBios || [];
+      artistBiosRef.current = list;
+      setArtistBios(list);
     });
 
     return () => {
@@ -1071,6 +1265,21 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isSuperAdminEmail(currentUser?.email) ||
     (auth.currentUser?.email && isSuperAdminEmail(auth.currentUser.email))
   );
+
+  // Automatically remove untouched demo artists and auto-create real artist bios from website songs/albums
+  useEffect(() => {
+    if (!hasLoadedArtistBiosRef.current) return;
+    if (
+      songs.length === 0 &&
+      exclusiveAlbums.length === 0 &&
+      artistBios.length === 0 &&
+      pendingDemoDeletesRef.current.size === 0 &&
+      pendingAutoUpsertsRef.current.size === 0
+    ) {
+      return;
+    }
+    syncArtistsFromCatalog(false).catch(() => {});
+  }, [songs, exclusiveAlbums, artistBios, isAdmin]);
 
   // Hydrate protected MP3 320kbps & WAV Lossless masters ONLY for authorized (purchased / free / admin) songs
   const freeSongIdsKey = songs
@@ -1297,16 +1506,36 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               MusicService.saveExclusiveAlbums(updated);
               return updated;
             });
-            setCurrentSong((prev) => (prev && prev.id === currentSong.id ? { ...prev, playCount: (prev.playCount || 0) + 1 } : prev));
+            setCurrentSong((prev) => {
+              if (!prev || prev.id !== currentSong.id) return prev;
+              const nextPlayCount = (prev.playCount || 0) + 1;
+              return {
+                ...prev,
+                playCount: nextPlayCount,
+                plays: `${nextPlayCount.toLocaleString('vi-VN')} lượt nghe`,
+              };
+            });
           } else {
             // Increment playCount for #xuankenchart ranking and sync to Firebase
             setSongs((prevSongs) => {
               const target = prevSongs.find((s) => s.id === currentSong.id);
               const nextPlayCount = ((target?.playCount || currentSong.playCount || 0) + 1);
               MusicService.incrementPlayCount(currentSong.id, nextPlayCount);
-              return prevSongs.map((s) => (s.id === currentSong.id ? { ...s, playCount: nextPlayCount } : s));
+              return prevSongs.map((s) =>
+                s.id === currentSong.id
+                  ? { ...s, playCount: nextPlayCount, plays: `${nextPlayCount.toLocaleString('vi-VN')} lượt nghe` }
+                  : s
+              );
             });
-            setCurrentSong((prev) => (prev && prev.id === currentSong.id ? { ...prev, playCount: (prev.playCount || 0) + 1 } : prev));
+            setCurrentSong((prev) => {
+              if (!prev || prev.id !== currentSong.id) return prev;
+              const nextPlayCount = (prev.playCount || 0) + 1;
+              return {
+                ...prev,
+                playCount: nextPlayCount,
+                plays: `${nextPlayCount.toLocaleString('vi-VN')} lượt nghe`,
+              };
+            });
 
             // Update Weekly Plays
             setWeeklyPlays((prevWeekly) => {
@@ -2270,6 +2499,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentSong(newSong);
     }
     const result = await MusicService.upsertSong(newSong);
+    await ensureArtistsFromStrings(newSong.artists, newSong.coverImage);
     return result;
   };
 
@@ -2288,6 +2518,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentSong(updatedSong);
     }
     const result = await MusicService.upsertSong(updatedSong);
+    await ensureArtistsFromStrings(updatedSong.artists, updatedSong.coverImage);
     return result;
   };
 
@@ -2902,11 +3133,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       });
     }
+    exclusiveAlbumsRef.current = updated;
     await MusicService.saveExclusiveAlbums(updated);
+    await ensureArtistsFromStrings(newSong.artists, newSong.coverImage || existingAlbum?.coverImage);
     return newSong;
   };
 
   const updateSongInAlbum = async (albumId: string, songId: string, songData: Partial<AlbumSong>) => {
+    const targetAlbum = exclusiveAlbums.find((a) => a.id === albumId);
+    const targetSong = targetAlbum?.songs?.find((s) => s.id === songId);
     const updated = exclusiveAlbums.map((a) => {
       if (a.id === albumId) {
         const curSongs = Array.isArray(a.songs) ? a.songs : [];
@@ -2918,6 +3153,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return a;
     });
     setExclusiveAlbums(updated);
+    exclusiveAlbumsRef.current = updated;
     if (selectedAlbum?.id === albumId) {
       setSelectedAlbum((prev) => {
         if (!prev) return null;
@@ -2929,6 +3165,12 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     }
     await MusicService.saveExclusiveAlbums(updated);
+    if (songData.artists) {
+      await ensureArtistsFromStrings(
+        songData.artists,
+        songData.coverImage || targetSong?.coverImage || targetAlbum?.coverImage
+      );
+    }
   };
 
   const removeSongFromAlbum = async (albumId: string, songId: string) => {
@@ -3307,6 +3549,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         navigateToArtist,
         upsertArtistBio,
         deleteArtistBio,
+        syncArtistsFromCatalog,
+        adminArtistJumpTarget,
+        openArtistEditInAdmin,
+        clearAdminArtistJumpTarget,
 
         // Daily Check-In
         dailyCheckInState,

@@ -330,7 +330,7 @@ export const DesktopPlayerBar: React.FC = () => {
             aria-valuemax={100}
             aria-valuenow={Math.round((isMuted ? 0 : volume) * 100)}
           >
-            <div className="w-full h-1.5 group-hover:h-2 transition-all rounded-full glass-track overflow-visible relative">
+            <div className="w-full h-1.5 rounded-full glass-track overflow-visible relative">
               <div
                 className="h-full rounded-full glass-fill relative"
                 style={{ width: `${(isMuted ? 0 : volume) * 100}%` }}

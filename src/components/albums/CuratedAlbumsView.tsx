@@ -166,7 +166,7 @@ export const CuratedAlbumsView: React.FC = () => {
               />
               <div
                 style={{ animationPlayState: isCurrentAlbumSpinning ? 'running' : 'paused' }}
-                className="relative w-52 h-52 sm:w-64 sm:h-64 rounded-full overflow-hidden shadow-[0_18px_45px_rgba(0,0,0,0.65)] ring-4 ring-white/15 bg-zinc-950 flex items-center justify-center select-none group shrink-0 animate-spin-slow"
+                className="relative w-52 h-52 sm:w-64 sm:h-64 rounded-full overflow-hidden shadow-[0_18px_45px_rgba(0,0,0,0.65)] ring-4 ring-white/15 bg-zinc-950 flex items-center justify-center select-none group shrink-0 animate-spin-slower"
               >
                 <img
                   src={displaySongImage}

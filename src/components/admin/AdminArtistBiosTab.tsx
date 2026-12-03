@@ -1,25 +1,29 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Mic2,
   Plus,
   Edit3,
   Trash2,
   ExternalLink,
-  Sparkles,
   Save,
   X,
-  Upload,
-  Calendar,
   MapPin,
   Award,
-  CheckCircle,
   RefreshCw,
   AlertTriangle,
+  Search,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ArtistBio } from '../../types/music';
-import { DEFAULT_ARTIST_BIOS } from '../../services/musicService';
-import { formatArtistName } from '../../utils/artistUtils';
+import { isUntouchedLegacyDemoArtistBio } from '../../services/musicService';
+import {
+  ARTIST_DEFAULT_COVER_URL,
+  buildAutoArtistBio,
+  extractCatalogArtists,
+  formatArtistName,
+  normalizeArtistKey,
+  songHasArtist,
+} from '../../utils/artistUtils';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
@@ -29,11 +33,15 @@ export const AdminArtistBiosTab: React.FC = () => {
     artistBios,
     upsertArtistBio,
     deleteArtistBio,
+    syncArtistsFromCatalog,
+    adminArtistJumpTarget,
+    clearAdminArtistJumpTarget,
     navigateToArtist,
     songs,
     exclusiveAlbums,
   } = useMusic();
 
+  const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -57,9 +65,9 @@ export const AdminArtistBiosTab: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
-    type: 'delete' | 'seed';
-    id?: string;
-    name?: string;
+    type: 'delete';
+    id: string;
+    name: string;
   } | null>(null);
 
   const { shouldRender: shouldRenderModal, isClosing: isClosingModal } = useAnimatedPresence(isModalOpen, 220);
@@ -69,21 +77,56 @@ export const AdminArtistBiosTab: React.FC = () => {
     isClosing: isClosingConfirmModal,
   } = useAnimatedData(confirmModal, 200);
 
-  const artistsPagination = useInfinitePagination(artistBios, {
-    pageSize: 10,
-    resetKey: 'admin-artist-bios',
+  // Merge saved artist bios with all singers discovered across songs & exclusive albums
+  const allManagedArtists = useMemo(() => {
+    const list: ArtistBio[] = [];
+    const seenKeys = new Set<string>();
+
+    for (const item of artistBios) {
+      if (isUntouchedLegacyDemoArtistBio(item)) continue;
+      const key = normalizeArtistKey(item.name);
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      list.push(item);
+    }
+
+    const catalogArtists = extractCatalogArtists(songs, exclusiveAlbums);
+    for (const catArt of catalogArtists) {
+      if (!seenKeys.has(catArt.key)) {
+        seenKeys.add(catArt.key);
+        list.push(buildAutoArtistBio(catArt.name, catArt.sampleCover));
+      }
+    }
+
+    return list;
+  }, [artistBios, songs, exclusiveAlbums]);
+
+  const filteredArtists = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return allManagedArtists;
+    return allManagedArtists.filter(
+      (a) =>
+        a.name.toLowerCase().includes(q) ||
+        (a.realName && a.realName.toLowerCase().includes(q)) ||
+        (a.hometown && a.hometown.toLowerCase().includes(q))
+    );
+  }, [allManagedArtists, searchQuery]);
+
+  const artistsPagination = useInfinitePagination(filteredArtists, {
+    pageSize: 12,
+    resetKey: `admin-artist-bios-${searchQuery.trim()}`,
   });
 
   const handleOpenAdd = () => {
     setEditingId(null);
     setName('');
     setRealName('');
-    setAvatarUrl('https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80');
-    setBannerUrl('https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=1600&auto=format&fit=crop&q=80');
+    setAvatarUrl(ARTIST_DEFAULT_COVER_URL);
+    setBannerUrl('');
     setBirthDate('');
     setHometown('');
     setGenresInput('V-Pop');
-    setDebutYear('2024');
+    setDebutYear('');
     setBio('');
     setAchievementsInput('');
     setYoutubeUrl('');
@@ -98,7 +141,7 @@ export const AdminArtistBiosTab: React.FC = () => {
     setEditingId(artist.id);
     setName(artist.name);
     setRealName(artist.realName || '');
-    setAvatarUrl(artist.avatarUrl || '');
+    setAvatarUrl(artist.avatarUrl || ARTIST_DEFAULT_COVER_URL);
     setBannerUrl(artist.bannerUrl || '');
     setBirthDate(artist.birthDate || '');
     setHometown(artist.hometown || '');
@@ -113,6 +156,17 @@ export const AdminArtistBiosTab: React.FC = () => {
     setIsVerified(Boolean(artist.isVerified));
     setIsModalOpen(true);
   };
+
+  // If Admin clicked "Chỉnh sửa tiểu sử" on a public artist profile, jump right into editing that artist
+  useEffect(() => {
+    if (!adminArtistJumpTarget) return;
+    const matched =
+      allManagedArtists.find(
+        (a) => normalizeArtistKey(a.name) === normalizeArtistKey(adminArtistJumpTarget.name)
+      ) || adminArtistJumpTarget;
+    handleOpenEdit(matched);
+    clearAdminArtistJumpTarget();
+  }, [adminArtistJumpTarget, allManagedArtists]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,15 +189,13 @@ export const AdminArtistBiosTab: React.FC = () => {
       id: editingId || `art-${Date.now()}`,
       name: name.trim(),
       realName: realName.trim() || undefined,
-      avatarUrl:
-        avatarUrl.trim() ||
-        'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
+      avatarUrl: avatarUrl.trim() || ARTIST_DEFAULT_COVER_URL,
       bannerUrl: bannerUrl.trim() || undefined,
       birthDate: birthDate.trim() || undefined,
       hometown: hometown.trim() || undefined,
       genres: genres.length > 0 ? genres : ['V-Pop'],
       debutYear: debutYear.trim() || undefined,
-      bio: bio.trim() || `${name.trim()} là ca sĩ trên XuanKen Music.`,
+      bio: bio.trim() || `${formatArtistName(name.trim())} là ca sĩ có các tác phẩm âm nhạc trên hệ thống XuanKen Music.`,
       achievements: achievements.length > 0 ? achievements : undefined,
       isVerified: Boolean(isVerified),
       socialLinks: {
@@ -156,7 +208,7 @@ export const AdminArtistBiosTab: React.FC = () => {
 
     try {
       await upsertArtistBio(newBio);
-      setStatusMsg({ text: `Đã lưu tiểu sử nghệ sĩ "${newBio.name}" thành công!` });
+      setStatusMsg({ text: `Đã lưu tiểu sử ca sĩ "${formatArtistName(newBio.name)}" thành công!` });
       setIsModalOpen(false);
     } catch (err: any) {
       setStatusMsg({ text: `Lỗi khi lưu: ${err?.message || 'Không xác định'}`, error: true });
@@ -169,8 +221,24 @@ export const AdminArtistBiosTab: React.FC = () => {
     setConfirmModal({ type: 'delete', id, name: artistName });
   };
 
-  const handleSeedDefaults = () => {
-    setConfirmModal({ type: 'seed' });
+  const handleSyncCatalogArtists = async () => {
+    setIsSaving(true);
+    setStatusMsg(null);
+    try {
+      const { created, removedDemos } = await syncArtistsFromCatalog(true);
+      if (created > 0 || removedDemos > 0) {
+        const parts: string[] = [];
+        if (created > 0) parts.push(`tạo mới ${created} ca sĩ từ kho nhạc`);
+        if (removedDemos > 0) parts.push(`đã xóa ${removedDemos} ca sĩ demo cũ`);
+        setStatusMsg({ text: `Đồng bộ hoàn tất: ${parts.join(', ')}!` });
+      } else {
+        setStatusMsg({ text: 'Tất cả ca sĩ từ bài hát và album trên web đều đã được tạo sẵn!' });
+      }
+    } catch (err: any) {
+      setStatusMsg({ text: `Lỗi khi đồng bộ: ${err?.message || 'Không xác định'}`, error: true });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleConfirmAction = async () => {
@@ -186,31 +254,17 @@ export const AdminArtistBiosTab: React.FC = () => {
         setIsSaving(false);
         setConfirmModal(null);
       }
-    } else if (confirmModal.type === 'seed') {
-      setIsSaving(true);
-      try {
-        for (const b of DEFAULT_ARTIST_BIOS) {
-          await upsertArtistBio(b);
-        }
-        setStatusMsg({ text: 'Đã nạp thành công 9 ca sĩ mẫu!' });
-      } catch (err: any) {
-        setStatusMsg({ text: `Lỗi khi nạp mẫu: ${err?.message}`, error: true });
-      } finally {
-        setIsSaving(false);
-        setConfirmModal(null);
-      }
     }
   };
 
   const getSongCountForArtist = (artistName: string) => {
-    const q = artistName.toLowerCase().trim();
     let count = 0;
     songs.forEach((s) => {
-      if (s.artists && s.artists.toLowerCase().includes(q)) count++;
+      if (songHasArtist(s.artists, artistName)) count++;
     });
     exclusiveAlbums.forEach((alb) => {
       (alb.songs || []).forEach((as) => {
-        if (as.artists && as.artists.toLowerCase().includes(q)) count++;
+        if (songHasArtist(as.artists, artistName)) count++;
       });
     });
     return count;
@@ -224,24 +278,24 @@ export const AdminArtistBiosTab: React.FC = () => {
           <div className="flex items-center gap-2">
             <Mic2 className="w-5 h-5 text-purple-400" />
             <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-              Quản Lý Ca Sĩ & Tiểu Sử ({artistBios.length} nghệ sĩ)
+              Quản Lý Ca Sĩ & Tiểu Sử ({allManagedArtists.length} ca sĩ)
             </h3>
           </div>
           <p className="text-xs text-white/50 mt-1">
-            Chỉnh sửa tiểu sử, ảnh đại diện, ngày sinh, quê quán, dòng nhạc và thành tích của từng ca sĩ
+            Tự động tạo hồ sơ từ tất cả bài hát & album trên web. Chỉnh sửa tiểu sử, ảnh đại diện, ngày sinh, quê quán và thành tích của từng ca sĩ
           </p>
         </div>
 
         <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-2">
           <button
             type="button"
-            onClick={handleSeedDefaults}
+            onClick={handleSyncCatalogArtists}
             disabled={isSaving}
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white/80 hover:text-white text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
-            title="Nạp lại danh sách nghệ sĩ mẫu nổi tiếng"
+            title="Quét bài hát và album để tạo mới ca sĩ còn thiếu"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Nạp 9 Ca Sĩ Mẫu</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isSaving ? 'animate-spin' : ''}`} />
+            <span>Đồng Bộ Ca Sĩ Từ Nhạc</span>
           </button>
 
           <button
@@ -253,6 +307,18 @@ export const AdminArtistBiosTab: React.FC = () => {
             <span>Thêm Ca Sĩ Mới</span>
           </button>
         </div>
+      </div>
+
+      {/* Search bar */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Tìm nhanh ca sĩ theo nghệ danh, tên thật, quê quán..."
+          className="w-full bg-white/5 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-white/40 focus:outline-none focus:border-purple-500"
+        />
       </div>
 
       {statusMsg && (
@@ -289,8 +355,7 @@ export const AdminArtistBiosTab: React.FC = () => {
                       alt={artist.name}
                       referrerPolicy="no-referrer"
                       onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src =
-                          'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80';
+                        (e.currentTarget as HTMLImageElement).src = ARTIST_DEFAULT_COVER_URL;
                       }}
                       className="w-full h-full object-cover"
                     />
@@ -556,11 +621,10 @@ export const AdminArtistBiosTab: React.FC = () => {
               {/* Bio Narrative */}
               <div>
                 <label className="block text-white/80 font-bold mb-1">
-                  Tiểu Sử & Câu Chuyện Sự Nghiệp (*)
+                  Tiểu Sử & Câu Chuyện Sự Nghiệp
                 </label>
                 <textarea
                   rows={4}
-                  required
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   placeholder="Viết chi tiết về cuộc đời, phong cách âm nhạc và con đường nghệ thuật của ca sĩ..."
@@ -658,13 +722,9 @@ export const AdminArtistBiosTab: React.FC = () => {
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-white">
-                  {activeConfirmModal.type === 'delete' ? 'Xóa Tiểu Sử Nghệ Sĩ' : 'Nạp Danh Sách Ca Sĩ Mẫu'}
-                </h3>
+                <h3 className="text-sm font-bold text-white">Xóa Tiểu Sử Nghệ Sĩ</h3>
                 <p className="text-[11px] text-white/60 mt-0.5">
-                  {activeConfirmModal.type === 'delete'
-                    ? `Bạn có chắc muốn xóa tiểu sử "${activeConfirmModal.name}"?`
-                    : 'Nạp lại 9 ca sĩ mẫu nổi tiếng (XuanKen, Sơn Tùng, JustaTee, Đen Vâu...)?'}
+                  {`Bạn có chắc muốn xóa tiểu sử "${activeConfirmModal.name}"?`}
                 </p>
               </div>
             </div>
@@ -682,13 +742,9 @@ export const AdminArtistBiosTab: React.FC = () => {
                 type="button"
                 disabled={isSaving}
                 onClick={handleConfirmAction}
-                className={`px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer ${
-                  activeConfirmModal.type === 'delete'
-                    ? 'bg-red-600 hover:bg-red-500'
-                    : 'bg-purple-600 hover:bg-purple-500'
-                }`}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer bg-red-600 hover:bg-red-500"
               >
-                {isSaving ? 'Đang xử lý...' : activeConfirmModal.type === 'delete' ? 'Xóa Ngay' : 'Nạp Ngay'}
+                {isSaving ? 'Đang xử lý...' : 'Xóa Ngay'}
               </button>
             </div>
           </div>

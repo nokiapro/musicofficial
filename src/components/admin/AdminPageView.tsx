@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ShieldCheck,
   Plus,
@@ -70,9 +70,16 @@ export const AdminPageView: React.FC = () => {
     updateSiteSettings,
     theme,
     exclusiveAlbums,
+    adminArtistJumpTarget,
   } = useMusic();
 
   const [activeAdminTab, setActiveAdminTab] = useState<'songs' | 'albums' | 'artists' | 'members' | 'rules' | 'vouchers' | 'settings' | 'api'>('songs');
+
+  useEffect(() => {
+    if (adminArtistJumpTarget) {
+      setActiveAdminTab('artists');
+    }
+  }, [adminArtistJumpTarget]);
   const [songSearch, setSongSearch] = useState('');
   const [memberSearch, setMemberSearch] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<{
@@ -596,6 +603,7 @@ export const AdminPageView: React.FC = () => {
             audioFormat,
             price: parseInt(price, 10) || 0,
             playCount: numPlayCount,
+            plays: `${numPlayCount.toLocaleString('vi-VN')} lượt nghe`,
             demoUrl: demoUrl.trim() || '',
             mp3_128Url: mp3128Url.trim() || '',
             mp3Url: mp3Url.trim() || '',
@@ -622,6 +630,7 @@ export const AdminPageView: React.FC = () => {
           audioFormat,
           price: parseInt(price, 10) || 0,
           playCount: numPlayCount,
+          plays: `${numPlayCount.toLocaleString('vi-VN')} lượt nghe`,
           demoUrl: demoUrl.trim() || '',
           mp3_128Url: mp3128Url.trim() || '',
           mp3Url: mp3Url.trim() || '',

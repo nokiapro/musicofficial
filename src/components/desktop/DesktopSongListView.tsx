@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Play,
   Pause,
@@ -12,13 +13,13 @@ import {
   ListPlus,
   MoreVertical,
   Shuffle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { Song } from '../../types/music';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
-import { useInfinitePagination } from '../../hooks/useInfinitePagination';
-import { InfiniteListFooter } from '../common/InfiniteListFooter';
 
 export const DesktopSongListView: React.FC = () => {
   const {
@@ -44,18 +45,25 @@ export const DesktopSongListView: React.FC = () => {
     setPlaybackSource,
     playlists,
     playCustomPool,
+    theme,
   } = useMusic();
 
   const [activeMenuSongId, setActiveMenuSongId] = useState<string | null>(null);
-  const [menuPosition, setMenuPosition] = useState<{ top: number; right: number } | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{
+    right: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   // Requirement 2: Play Order or Random Dropdown state
   const [isPlayMenuOpen, setIsPlayMenuOpen] = useState(false);
   const playMenuRef = useRef<HTMLDivElement | null>(null);
 
+  const listTopRef = useRef<HTMLDivElement | null>(null);
   const tableBodyRef = useRef<HTMLTableSectionElement | null>(null);
   const [scrollTrigger, setScrollTrigger] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const handleToggleMenu = (e: React.MouseEvent, songId: string) => {
     e.stopPropagation();
@@ -65,10 +73,16 @@ export const DesktopSongListView: React.FC = () => {
       return;
     }
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setMenuPosition({
-      top: rect.bottom + 6,
-      right: Math.max(16, window.innerWidth - rect.right),
-    });
+    const estimatedMenuHeight = 195;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < estimatedMenuHeight + 12 && rect.top > estimatedMenuHeight + 12;
+    const right = Math.max(12, window.innerWidth - rect.right);
+
+    setMenuPosition(
+      openUpward
+        ? { bottom: window.innerHeight - rect.top + 6, right }
+        : { top: rect.bottom + 6, right }
+    );
     setActiveMenuSongId(songId);
   };
 
@@ -87,19 +101,28 @@ export const DesktopSongListView: React.FC = () => {
     };
   }, [isPlayMenuOpen]);
 
-  // Requirement 3: Close 3-dots Song Menu when clicking outside
+  // Requirement 3: Close 3-dots Song Menu when clicking outside, scrolling, or resizing
   useEffect(() => {
+    const closeMenu = () => {
+      setActiveMenuSongId(null);
+      setMenuPosition(null);
+    };
     const handleClickOutsideSongMenu = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setActiveMenuSongId(null);
-        setMenuPosition(null);
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-song-menu-trigger]')) return;
+      if (menuRef.current && !menuRef.current.contains(target)) {
+        closeMenu();
       }
     };
     if (activeMenuSongId) {
       document.addEventListener('mousedown', handleClickOutsideSongMenu);
+      window.addEventListener('scroll', closeMenu, true);
+      window.addEventListener('resize', closeMenu);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutsideSongMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('resize', closeMenu);
     };
   }, [activeMenuSongId]);
 
@@ -112,19 +135,41 @@ export const DesktopSongListView: React.FC = () => {
   const purchasedCount = sortedSongs.filter((s) => isSongPurchased(s.id)).length;
   const unpurchasedCount = Math.max(0, totalSongs - purchasedCount);
 
-  const {
-    visibleItems: visibleSongs,
-    visibleCount,
-    totalItems,
-    loadedPages,
-    totalPages,
-    hasMore,
-    nextBatchSize,
-    loadMore,
-    ensurePage,
-    sentinelRef,
-    pageSize,
-  } = useInfinitePagination(sortedSongs, { pageSize: 10, resetKey: 'desktop-discover' });
+  const ITEMS_PER_PAGE = 20;
+  const totalPages = Math.max(1, Math.ceil(totalSongs / ITEMS_PER_PAGE));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
+  const visibleSongs = sortedSongs.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const handlePageChange = (page: number) => {
+    const nextPage = Math.min(Math.max(1, page), totalPages);
+    if (nextPage === safePage) return;
+    setCurrentPage(nextPage);
+    listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const getPageNumbers = (): Array<number | 'ellipsis'> => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages: Array<number | 'ellipsis'> = [1];
+    const left = Math.max(2, safePage - 1);
+    const right = Math.min(totalPages - 1, safePage + 1);
+
+    if (left > 2) pages.push('ellipsis');
+    for (let p = left; p <= right; p += 1) {
+      pages.push(p);
+    }
+    if (right < totalPages - 1) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  };
 
   useAutoScrollToSong({
     containerRef: tableBodyRef,
@@ -132,10 +177,10 @@ export const DesktopSongListView: React.FC = () => {
     enabled: true,
     viewKey: 'desktop-discover',
     paginatedList: sortedSongs,
-    pageSize,
-    currentPage: loadedPages,
-    onPageChange: ensurePage,
-    cumulative: true,
+    pageSize: ITEMS_PER_PAGE,
+    currentPage: safePage,
+    onPageChange: setCurrentPage,
+    cumulative: false,
     manualTrigger: scrollTrigger,
   });
 
@@ -171,7 +216,7 @@ export const DesktopSongListView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-20 select-none">
+    <div ref={listTopRef} className="space-y-6 pb-20 select-none">
       {/* Header with Title and MP3 / WAV Global Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-white/[0.08]">
         <div className="flex items-center gap-4">
@@ -295,7 +340,7 @@ export const DesktopSongListView: React.FC = () => {
                 </tr>
               ) : (
                 visibleSongs.map((song, idx) => {
-                  const globalIndex = idx;
+                  const globalIndex = startIndex + idx;
                   const isCurrent = currentSong?.id === song.id;
                   const isCurrentPlaying = isCurrent && isPlaying;
                   const isPurchased = isSongPurchased(song.id);
@@ -461,6 +506,8 @@ export const DesktopSongListView: React.FC = () => {
                       {/* 8: THAO TÁC */}
                       <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                         <button
+                          type="button"
+                          data-song-menu-trigger
                           onClick={(e) => handleToggleMenu(e, song.id)}
                           className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                             activeMenuSongId === song.id
@@ -480,18 +527,20 @@ export const DesktopSongListView: React.FC = () => {
           </table>
         </div>
 
-        {/* Fixed Dropdown Menu for 3-dots */}
-        {activeMenuSongId && menuPosition && (() => {
+        {/* Fixed Dropdown Menu for 3-dots (portaled to body so glass-panel backdrop-filter doesn't offset fixed coordinates) */}
+        {activeMenuSongId && menuPosition && typeof document !== 'undefined' && (() => {
           const targetSong = sortedSongs.find((s) => s.id === activeMenuSongId);
           if (!targetSong) return null;
           const isTargetPurchased = isSongPurchased(targetSong.id);
           const isTargetLiked = likedSongIds.includes(targetSong.id);
 
-          return (
+          return createPortal(
             <div
               ref={menuRef}
+              data-theme={theme}
               style={{
                 top: menuPosition.top,
+                bottom: menuPosition.bottom,
                 right: menuPosition.right,
                 color: 'var(--text-primary)',
               }}
@@ -499,6 +548,7 @@ export const DesktopSongListView: React.FC = () => {
               className="fixed w-52 glass-panel rounded-2xl p-1.5 z-[999] text-xs space-y-1 animate-in fade-in duration-150"
             >
               <button
+                type="button"
                 onClick={() => {
                   toggleLike(targetSong.id);
                   setActiveMenuSongId(null);
@@ -512,6 +562,7 @@ export const DesktopSongListView: React.FC = () => {
 
               {playlists.some((p) => Array.isArray(p.songIds) && p.songIds.includes(targetSong.id)) ? (
                 <button
+                  type="button"
                   onClick={() => {
                     openAddToPlaylistModal(targetSong);
                     setActiveMenuSongId(null);
@@ -525,6 +576,7 @@ export const DesktopSongListView: React.FC = () => {
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={() => {
                     openAddToPlaylistModal(targetSong);
                     setActiveMenuSongId(null);
@@ -538,6 +590,7 @@ export const DesktopSongListView: React.FC = () => {
               )}
 
               <button
+                type="button"
                 onClick={() => {
                   openShareModal(targetSong);
                   setActiveMenuSongId(null);
@@ -551,6 +604,7 @@ export const DesktopSongListView: React.FC = () => {
 
               {isTargetPurchased && (
                 <button
+                  type="button"
                   onClick={() => {
                     openDownloadModal(targetSong);
                     setActiveMenuSongId(null);
@@ -562,21 +616,74 @@ export const DesktopSongListView: React.FC = () => {
                   <span>Tải nhạc về (MP3/WAV)</span>
                 </button>
               )}
-            </div>
+            </div>,
+            document.body
           );
         })()}
 
-        <InfiniteListFooter
-          sentinelRef={sentinelRef}
-          visibleCount={visibleCount}
-          totalItems={totalItems}
-          loadedPages={loadedPages}
-          totalPages={totalPages}
-          hasMore={hasMore}
-          nextBatchSize={nextBatchSize}
-          onLoadMore={loadMore}
-          itemLabel="bài hát"
-        />
+        {totalSongs > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-white/[0.08] bg-white/[0.02] text-xs">
+            <p className="text-white/55 tabular-nums">
+              Hiển thị{' '}
+              <span className="text-white/90 font-bold">
+                {startIndex + 1}–{Math.min(startIndex + ITEMS_PER_PAGE, totalSongs)}
+              </span>{' '}
+              / <span className="text-white/90 font-bold">{totalSongs}</span> bài hát
+              {totalPages > 1 ? ` · Trang ${safePage}/${totalPages}` : ''}
+            </p>
+
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handlePageChange(safePage - 1)}
+                  disabled={safePage <= 1}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] text-white/80 hover:text-white disabled:opacity-35 disabled:pointer-events-none font-bold transition-all cursor-pointer"
+                  title="Trang trước"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Trước</span>
+                </button>
+
+                {getPageNumbers().map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span key={`ellipsis-${idx}`} className="px-1.5 text-white/40 font-bold select-none">
+                      ...
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handlePageChange(item)}
+                      style={item === safePage ? { backgroundColor: 'var(--color-accent)' } : undefined}
+                      className={`min-w-[32px] h-8 px-2.5 rounded-xl font-bold tabular-nums transition-all cursor-pointer ${
+                        item === safePage
+                          ? 'text-white shadow-md ring-1 ring-white/20'
+                          : 'bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] text-white/75 hover:text-white'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handlePageChange(safePage + 1)}
+                  disabled={safePage >= totalPages}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] text-white/80 hover:text-white disabled:opacity-35 disabled:pointer-events-none font-bold transition-all cursor-pointer"
+                  title="Trang sau"
+                >
+                  <span className="hidden md:inline">Sau</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

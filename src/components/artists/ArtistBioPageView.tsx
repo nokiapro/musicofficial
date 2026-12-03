@@ -20,7 +20,15 @@ import {
 import { useMusic } from '../../context/MusicContext';
 import { ArtistBio, Song } from '../../types/music';
 import { ArtistNames } from '../common/ArtistNames';
-import { formatArtistName } from '../../utils/artistUtils';
+import {
+  ARTIST_DEFAULT_COVER_URL,
+  buildAutoArtistBio,
+  extractCatalogArtists,
+  formatArtistName,
+  normalizeArtistKey,
+  songHasArtist,
+} from '../../utils/artistUtils';
+import { isUntouchedLegacyDemoArtistBio } from '../../services/musicService';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
@@ -48,48 +56,39 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
     isAdmin,
     setActiveDesktopTab,
     setActiveMobileTab,
+    openArtistEditInAdmin,
     effectiveIsMobile,
   } = useMusic();
 
   const [searchQuery, setSearchQuery] = useState('');
 
   // Extract all unique artists across the entire catalog (songs + album tracks)
+  const catalogArtistsList = useMemo(
+    () => extractCatalogArtists(songs, exclusiveAlbums),
+    [songs, exclusiveAlbums]
+  );
+
   const allPlatformArtists = useMemo(() => {
     const artistMap = new Map<string, { songCount: number; sampleCover: string }>();
-
-    const recordArtist = (artistStr: string, cover?: string) => {
-      if (!artistStr) return;
-      const parts = artistStr.split(',').map((p) => p.trim()).filter(Boolean);
-      for (const p of parts) {
-        const lower = p.toLowerCase();
-        const existing = artistMap.get(lower);
-        if (existing) {
-          existing.songCount += 1;
-        } else {
-          artistMap.set(lower, {
-            songCount: 1,
-            sampleCover: cover || '',
-          });
-        }
-      }
-    };
-
-    songs.forEach((s) => recordArtist(s.artists, s.coverImage));
-    exclusiveAlbums.forEach((alb) => {
-      (alb.songs || []).forEach((s) => recordArtist(s.artists, s.coverImage || alb.coverImage));
-    });
-
+    for (const item of catalogArtistsList) {
+      artistMap.set(item.key, {
+        songCount: item.songCount,
+        sampleCover: item.sampleCover,
+      });
+    }
     return artistMap;
-  }, [songs, exclusiveAlbums]);
+  }, [catalogArtistsList]);
 
-  // Merge registered artist bios with any artists found dynamically in songs
+  // Merge registered artist bios (excluding untouched demos) with any artists found in catalog
   const mergedArtists = useMemo(() => {
     const list: Array<ArtistBio & { songCount: number }> = [];
     const seenNames = new Set<string>();
 
-    // 1. Registered bios
+    // 1. Registered real bios
     for (const bio of artistBios) {
-      const lower = bio.name.toLowerCase().trim();
+      if (isUntouchedLegacyDemoArtistBio(bio)) continue;
+      const lower = normalizeArtistKey(bio.name);
+      if (!lower || seenNames.has(lower)) continue;
       seenNames.add(lower);
       const catalogInfo = allPlatformArtists.get(lower);
       list.push({
@@ -98,32 +97,20 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
       });
     }
 
-    // 2. Any artist appearing in songs but without a formal bio yet
-    allPlatformArtists.forEach((info, lowerName) => {
-      if (!seenNames.has(lowerName)) {
-        // Find original casing
-        let originalName = lowerName;
-        for (const s of songs) {
-          const parts = s.artists.split(',').map((p) => p.trim());
-          const match = parts.find((p) => p.toLowerCase() === lowerName);
-          if (match) {
-            originalName = match;
-            break;
-          }
-        }
+    // 2. Any artist appearing in songs/albums not yet saved
+    for (const catArt of catalogArtistsList) {
+      if (!seenNames.has(catArt.key)) {
+        seenNames.add(catArt.key);
+        const generated = buildAutoArtistBio(catArt.name, catArt.sampleCover);
         list.push({
-          id: `auto-${lowerName.replace(/[^a-z0-9]/g, '-')}`,
-          name: originalName,
-          avatarUrl: info.sampleCover || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
-          bio: `${originalName} là nghệ sĩ có các tác phẩm âm nhạc được phát hành trên hệ thống XuanKen Music.`,
-          genres: ['V-Pop'],
-          songCount: info.songCount,
+          ...generated,
+          songCount: catArt.songCount,
         });
       }
-    });
+    }
 
     return list;
-  }, [artistBios, allPlatformArtists, songs]);
+  }, [artistBios, catalogArtistsList, allPlatformArtists]);
 
   // Filtered artists for directory view
   const filteredArtists = useMemo(() => {
@@ -141,31 +128,22 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
   // Currently selected artist profile
   const currentArtistBio = useMemo(() => {
     if (!selectedArtistName) return null;
-    const lower = selectedArtistName.toLowerCase().trim();
-    const found = mergedArtists.find((a) => a.name.toLowerCase().trim() === lower);
+    const lower = normalizeArtistKey(selectedArtistName);
+    const found = mergedArtists.find((a) => normalizeArtistKey(a.name) === lower);
     if (found) return found;
 
-    // Fallback if not registered
+    const info = allPlatformArtists.get(lower);
     return {
-      id: `bio-${lower.replace(/[^a-z0-9]/g, '-')}`,
-      name: selectedArtistName,
-      avatarUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
-      bio: `${selectedArtistName} là ca sĩ / nghệ sĩ có các tác phẩm âm nhạc trên hệ thống XuanKen Music.`,
-      genres: ['V-Pop'],
-      songCount: allPlatformArtists.get(lower)?.songCount || 0,
+      ...buildAutoArtistBio(selectedArtistName, info?.sampleCover),
+      songCount: info?.songCount || 0,
     };
   }, [selectedArtistName, mergedArtists, allPlatformArtists]);
 
   // All songs featuring this artist (from songs and exclusive albums)
   const artistSongs = useMemo(() => {
     if (!selectedArtistName) return [];
-    const q = selectedArtistName.toLowerCase().trim();
 
-    const matchesArtist = (artistsStr?: string) => {
-      if (!artistsStr) return false;
-      const parts = artistsStr.split(',').map((p) => p.trim().toLowerCase());
-      return parts.includes(q) || artistsStr.toLowerCase().includes(q);
-    };
+    const matchesArtist = (artistsStr?: string) => songHasArtist(artistsStr, selectedArtistName);
 
     const result: Song[] = [];
     const seenSongIds = new Set<string>();
@@ -203,8 +181,8 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
             demoUrl: as.demoUrl || as.mp3Url,
             mp3Url: as.mp3Url,
             wavUrl: as.wavUrl,
-            playCount: as.playCount || 0,
-            plays: `${(as.playCount || 0).toLocaleString('vi-VN')} lượt nghe`,
+            playCount: Number(as.playCount) || 0,
+            plays: `${(Number(as.playCount) || 0).toLocaleString('vi-VN')} lượt nghe`,
           });
         }
       });
@@ -262,8 +240,12 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
     if (onEditArtistInAdmin && artist) {
       onEditArtistInAdmin(artist);
     }
-    setActiveDesktopTab('admin');
-    setActiveMobileTab('admin');
+    if (artist) {
+      openArtistEditInAdmin(artist);
+    } else {
+      setActiveDesktopTab('admin');
+      setActiveMobileTab('admin');
+    }
   };
 
   // -------------------------------------------------------------
@@ -628,7 +610,7 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <div className="relative h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-white/10 shadow-sm bg-zinc-900">
                         <img
-                          src={song.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=80'}
+                          src={song.coverImage || ARTIST_DEFAULT_COVER_URL}
                           alt={song.title}
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
@@ -662,8 +644,8 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                     </div>
 
                     {/* Plays count (desktop) */}
-                    <div className="hidden text-xs text-white/45 md:block tabular-nums">
-                      {song.plays || `${(song.playCount || 0).toLocaleString('vi-VN')} lượt`}
+                    <div className="hidden text-xs text-white/45 md:block tabular-nums shrink-0">
+                      {`${(Number(song.playCount) || 0).toLocaleString('vi-VN')} lượt nghe`}
                     </div>
 
                     {/* Actions */}
