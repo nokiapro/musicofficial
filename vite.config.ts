@@ -19,6 +19,9 @@ export default defineConfig(() => {
             if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
               return 'react-vendor';
             }
+            if (id.includes('firestore')) {
+              return 'firebase-firestore';
+            }
             if (id.includes('/firebase/') || id.includes('/@firebase/')) {
               return 'firebase';
             }

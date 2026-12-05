@@ -28,6 +28,7 @@ import { ArtistNames } from '../common/ArtistNames';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
+import { LazyModalSlot } from '../common/LazyModalSlot';
 
 const MobileProfileView = lazy(() =>
   import('./MobileProfileView').then((m) => ({ default: m.MobileProfileView }))
@@ -94,6 +95,7 @@ export const MobileAppLayout: React.FC = () => {
     exclusiveAlbums,
     playAlbumTrack,
     playCustomPool,
+    isMobileFullPlayerOpen,
   } = useMusic();
 
   const [librarySubTab, setLibrarySubTab] = useState<'liked' | 'playlists' | 'purchased'>('liked');
@@ -403,6 +405,8 @@ export const MobileAppLayout: React.FC = () => {
                           <img
                             src={song.coverImage}
                             alt={song.title}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={(e) => { e.currentTarget.style.display = 'none'; }}
                             className="w-full h-full object-cover"
@@ -710,6 +714,8 @@ export const MobileAppLayout: React.FC = () => {
                           <img
                             src={song.coverImage}
                             alt={song.title}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={(e) => { e.currentTarget.style.display = 'none'; }}
                             className="w-full h-full object-cover"
@@ -867,6 +873,8 @@ export const MobileAppLayout: React.FC = () => {
                             <img
                               src={song.coverImage}
                               alt={song.title}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={(e) => { e.currentTarget.style.display = 'none'; }}
                               className="w-full h-full object-cover"
@@ -1097,6 +1105,8 @@ export const MobileAppLayout: React.FC = () => {
                             <img
                               src={song.coverImage}
                               alt={song.title}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={(e) => { e.currentTarget.style.display = 'none'; }}
                               className="w-full h-full object-cover"
@@ -1233,9 +1243,11 @@ export const MobileAppLayout: React.FC = () => {
         {/* Bottom Tab Navigation */}
         <MobileBottomNav />
 
-        {/* Mobile Full Player */}
+        {/* Mobile Full Player (only loads when opened) */}
         <Suspense fallback={null}>
-          <MobileFullPlayerModal />
+          <LazyModalSlot when={isMobileFullPlayerOpen && Boolean(currentSong)}>
+            <MobileFullPlayerModal />
+          </LazyModalSlot>
         </Suspense>
       </div>
     </div>

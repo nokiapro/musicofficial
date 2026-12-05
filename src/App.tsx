@@ -5,7 +5,7 @@
 
 import React, { Suspense, lazy } from 'react';
 import { MusicProvider, useMusic } from './context/MusicContext';
-import { InteractionSplash } from './components/common/InteractionSplash';
+import { LazyModalSlot } from './components/common/LazyModalSlot';
 
 const DesktopAppLayout = lazy(() =>
   import('./components/desktop/DesktopAppLayout').then((m) => ({ default: m.DesktopAppLayout }))
@@ -63,7 +63,25 @@ const LayoutFallback: React.FC = () => (
 );
 
 const MainAppContent: React.FC = () => {
-  const { effectiveIsMobile, theme } = useMusic();
+  const {
+    effectiveIsMobile,
+    theme,
+    isLyricsOpen,
+    selectedLrcSong,
+    isBuyModalOpen,
+    songToBuy,
+    isDemoLimitModalOpen,
+    currentSong,
+    isTopUpModalOpen,
+    isPlaylistModalOpen,
+    isShareModalOpen,
+    isDownloadModalOpen,
+    isAudioSettingsModalOpen,
+    isSleepTimerModalOpen,
+    isThemeModalOpen,
+    isLoginModalOpen,
+    isDailyCheckInModalOpen,
+  } = useMusic();
 
   return (
     <div
@@ -71,29 +89,52 @@ const MainAppContent: React.FC = () => {
       className="min-h-screen w-full relative selection:bg-purple-500 selection:text-white"
       style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}
     >
-      {/* Starting splash logo screen */}
-      <InteractionSplash />
-
       {/* Responsive Main Layout (code-split so mobile only loads mobile JS and desktop only loads desktop JS) */}
       <Suspense fallback={<LayoutFallback />}>
         {effectiveIsMobile ? <MobileAppLayout /> : <DesktopAppLayout />}
       </Suspense>
 
-      {/* Lazy Global Modals */}
+      {/* Lazy Global Modals (only download & mount once actually opened) */}
       <Suspense fallback={null}>
-        <KaraokeLyricsModal />
-        <LrcViewerModal />
-        <BuySongModal />
-        <DemoLimitModal />
-        <TopUpModal />
-        <PlaylistModal />
-        <ShareModal />
-        <DownloadModal />
-        <AudioSettingsModal />
-        <SleepTimerModal />
-        <ThemeSelectorModal />
-        <LoginModal />
-        <DailyCheckInModal />
+        <LazyModalSlot when={isLyricsOpen}>
+          <KaraokeLyricsModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={Boolean(selectedLrcSong)}>
+          <LrcViewerModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isBuyModalOpen && Boolean(songToBuy)}>
+          <BuySongModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={(isDemoLimitModalOpen || isBuyModalOpen) && Boolean(songToBuy || currentSong)}>
+          <DemoLimitModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isTopUpModalOpen}>
+          <TopUpModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isPlaylistModalOpen}>
+          <PlaylistModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isShareModalOpen}>
+          <ShareModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isDownloadModalOpen}>
+          <DownloadModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isAudioSettingsModalOpen}>
+          <AudioSettingsModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isSleepTimerModalOpen}>
+          <SleepTimerModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isThemeModalOpen}>
+          <ThemeSelectorModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isLoginModalOpen}>
+          <LoginModal />
+        </LazyModalSlot>
+        <LazyModalSlot when={isDailyCheckInModalOpen}>
+          <DailyCheckInModal />
+        </LazyModalSlot>
       </Suspense>
     </div>
   );

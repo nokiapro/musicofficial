@@ -271,7 +271,9 @@ export const DesktopQueueDrawer: React.FC = () => {
                       </div>
                       <div className="truncate">
                         <p className="text-xs font-semibold text-white truncate group-hover:text-[#c273ed] transition-colors">{song.title}</p>
-                        <p className="text-[11px] text-white/50 truncate">{song.artists}</p>
+                        <div className="text-[11px] text-white/50 truncate">
+                          <ArtistNames artists={song.artists} linkClassName="text-white/50 hover:text-white" badgeClassName="w-3 h-3" />
+                        </div>
                       </div>
                     </div>
                   </div>

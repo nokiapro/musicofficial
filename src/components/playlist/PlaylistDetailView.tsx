@@ -279,6 +279,8 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({ playlist
                           <img
                             src={song.coverImage || playlist.coverImage || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp'}
                             alt={song.title}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={(e) => {
                               const fb = playlist.coverImage || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp';

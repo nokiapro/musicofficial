@@ -153,6 +153,8 @@ export const StorePageView: React.FC = () => {
                               <img
                                 src={song.coverImage}
                                 alt={song.title}
+                                loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover"
                               />

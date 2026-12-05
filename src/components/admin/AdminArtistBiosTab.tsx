@@ -12,6 +12,7 @@ import {
   RefreshCw,
   AlertTriangle,
   Search,
+  BadgeCheck,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ArtistBio } from '../../types/music';
@@ -363,7 +364,14 @@ export const AdminArtistBiosTab: React.FC = () => {
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <h4 className="text-sm font-bold text-white truncate">{formatArtistName(artist.name)}</h4>
+                      <h4 className="text-sm font-bold text-white truncate inline-flex items-center gap-1">
+                        <span>{formatArtistName(artist.name)}</span>
+                        {artist.isVerified && (
+                          <span title="Nghệ sĩ đã xác minh" className="inline-flex items-center shrink-0">
+                            <BadgeCheck className="w-4 h-4 fill-emerald-500 text-white" />
+                          </span>
+                        )}
+                      </h4>
                       {artist.isVerified ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/20 text-emerald-400 text-[9px] font-bold tracking-wider uppercase">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />

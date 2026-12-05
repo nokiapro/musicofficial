@@ -7,12 +7,9 @@ import {
   Plus,
   Search,
   ArrowLeft,
-  CheckCircle2,
-  Calendar,
-  MapPin,
+  BadgeCheck,
   Sparkles,
   Award,
-  Music,
   Share2,
   ExternalLink,
   Edit3,
@@ -303,8 +300,8 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
             </div>
           )}
 
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
-            {/* Avatar & Verified Badge */}
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+            {/* Avatar */}
             <div className="flex flex-col items-center sm:items-start shrink-0">
               <div className="relative">
                 <div
@@ -321,77 +318,23 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                   />
                 </div>
               </div>
-
-              {/* Badge màu xanh lá cây ở bên dưới avatar là ĐÃ XÁC MINH */}
-              {currentArtistBio.isVerified && (
-                <div className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 text-[11px] font-bold tracking-wider uppercase shadow-sm">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>ĐÃ XÁC MINH</span>
-                </div>
-              )}
             </div>
 
-            {/* Information */}
-            <div className="min-w-0 flex-1 space-y-2.5 text-center sm:text-left">
-              {currentArtistBio.isVerified ? (
-                <div className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Nghệ Sĩ Được Xác Minh</span>
-                </div>
-              ) : (
-                <div style={{ color: 'var(--color-accent)' }} className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-semibold uppercase tracking-wider opacity-85">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Nghệ Sĩ</span>
-                </div>
-              )}
-
-              <h1 className="font-display truncate text-2xl font-black text-white sm:text-4xl md:text-5xl">
-                {formatArtistName(currentArtistBio.name)}
-              </h1>
-
-              {currentArtistBio.realName && (
-                <p className="text-sm font-medium text-white/70">
-                  Tên thật: <span className="text-white font-semibold">{currentArtistBio.realName}</span>
-                </p>
-              )}
-
-              {/* Quick Metadata tags */}
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1.5 text-xs text-white/65">
-                {currentArtistBio.birthDate && (
-                  <span className="flex items-center gap-1.5 tabular-nums">
-                    <Calendar style={{ color: 'var(--color-accent)' }} className="h-3.5 w-3.5" />
-                    <span>{currentArtistBio.birthDate}</span>
+            {/* Artist Name + Verified Tick */}
+            <div className="min-w-0 flex-1 text-center sm:text-left">
+              <div className="inline-flex max-w-full items-center justify-center sm:justify-start gap-2.5">
+                <h1 className="font-display truncate text-2xl font-black text-white sm:text-4xl md:text-5xl">
+                  {formatArtistName(currentArtistBio.name)}
+                </h1>
+                {currentArtistBio.isVerified && (
+                  <span
+                    title="Nghệ sĩ đã xác minh"
+                    className="inline-flex items-center justify-center shrink-0"
+                  >
+                    <BadgeCheck className="h-6 w-6 sm:h-7 sm:w-7 fill-emerald-500 text-white" />
                   </span>
                 )}
-                {currentArtistBio.hometown && (
-                  <span className="flex items-center gap-1.5">
-                    <MapPin style={{ color: 'var(--color-accent)' }} className="h-3.5 w-3.5" />
-                    <span>{currentArtistBio.hometown}</span>
-                  </span>
-                )}
-                {currentArtistBio.debutYear && (
-                  <span className="flex items-center gap-1.5 tabular-nums">
-                    <Award style={{ color: 'var(--color-accent)' }} className="h-3.5 w-3.5" />
-                    <span>Ra mắt: {currentArtistBio.debutYear}</span>
-                  </span>
-                )}
-                <span className="flex items-center gap-1.5 tabular-nums">
-                  <Music style={{ color: 'var(--color-accent)' }} className="h-3.5 w-3.5" />
-                  <span>{artistSongs.length} bài hát</span>
-                </span>
               </div>
-
-              {/* Genres as clean typographic metadata */}
-              {currentArtistBio.genres && currentArtistBio.genres.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 pt-0.5 text-xs text-white/60">
-                  {currentArtistBio.genres.map((g, idx) => (
-                    <React.Fragment key={idx}>
-                      {idx > 0 && <span aria-hidden="true" className="text-white/30">·</span>}
-                      <span className="font-medium text-white/80">{g}</span>
-                    </React.Fragment>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
 
@@ -459,9 +402,14 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
             <div className="font-display text-base font-bold text-white">Thông Tin Chi Tiết</div>
 
             <div className="space-y-3 text-xs">
-              <div className="flex justify-between border-b border-white/[0.07] pb-2">
-                <span className="text-white/50">Nghệ danh</span>
-                <span className="font-semibold text-white">{formatArtistName(currentArtistBio.name)}</span>
+              <div className="flex justify-between items-center gap-2 border-b border-white/[0.07] pb-2">
+                <span className="text-white/50 shrink-0">Nghệ danh</span>
+                <span className="inline-flex items-center gap-1 font-semibold text-white min-w-0">
+                  <span className="truncate">{formatArtistName(currentArtistBio.name)}</span>
+                  {currentArtistBio.isVerified && (
+                    <BadgeCheck className="h-3.5 w-3.5 shrink-0 fill-emerald-500 text-white" />
+                  )}
+                </span>
               </div>
               {currentArtistBio.realName && (
                 <div className="flex justify-between border-b border-white/[0.07] pb-2">
@@ -541,8 +489,12 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
         <div className="glass-panel space-y-4 rounded-3xl p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
             <div>
-              <h2 className="font-display text-lg font-bold text-white tabular-nums">
-                Bài Hát Của {formatArtistName(currentArtistBio.name)} ({artistSongs.length})
+              <h2 className="font-display flex flex-wrap items-center gap-1.5 text-lg font-bold text-white tabular-nums">
+                <span>Bài Hát Của {formatArtistName(currentArtistBio.name)}</span>
+                {currentArtistBio.isVerified && (
+                  <BadgeCheck className="h-4 w-4 shrink-0 fill-emerald-500 text-white" />
+                )}
+                <span>({artistSongs.length})</span>
               </h2>
               <p className="text-xs text-white/60">
                 Bao gồm các ca khúc solo và các ca khúc kết hợp cùng nghệ sĩ khác
@@ -612,6 +564,8 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                         <img
                           src={song.coverImage || ARTIST_DEFAULT_COVER_URL}
                           alt={song.title}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
                         />
@@ -760,6 +714,8 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                 <img
                   src={artist.avatarUrl}
                   alt={formatArtistName(artist.name)}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
@@ -770,19 +726,16 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                 </div>
               </div>
 
-              {/* Badge màu xanh lá cây ở bên dưới avatar là ĐÃ XÁC MINH */}
-              {artist.isVerified && (
-                <div className="mb-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 text-[9px] font-bold tracking-wider uppercase shadow-sm">
-                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
-                  <span>ĐÃ XÁC MINH</span>
-                </div>
-              )}
-
-              {/* Stage Name */}
+              {/* Stage Name + Verified Tick */}
               <div className="flex items-center justify-center gap-1 w-full">
                 <span className="font-display truncate text-sm font-bold text-white transition-colors group-hover:text-white">
                   {formatArtistName(artist.name)}
                 </span>
+                {artist.isVerified && (
+                  <span title="Nghệ sĩ đã xác minh" className="inline-flex items-center shrink-0">
+                    <BadgeCheck className="w-4 h-4 fill-emerald-500 text-white" />
+                  </span>
+                )}
               </div>
 
               {/* Real Name or Hometown */}

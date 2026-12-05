@@ -31,6 +31,7 @@ import { audioEngine } from '../../services/audioEngine';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
+import { ArtistNames } from '../common/ArtistNames';
 
 export const AdminCuratedAlbumsTab: React.FC = () => {
   const {
@@ -543,7 +544,7 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-white/60 truncate mt-0.5">
-                  Nghệ sĩ: <strong className="text-white">{activeAlbum.artist}</strong> • {activeAlbumSongs.length} bài hát • Năm {activeAlbum.releaseYear || '2026'}
+                  Nghệ sĩ: <strong className="text-white"><ArtistNames artists={activeAlbum.artist} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white" /></strong> • {activeAlbumSongs.length} bài hát • Năm {activeAlbum.releaseYear || '2026'}
                 </p>
               </div>
             </div>
@@ -689,9 +690,9 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-white/55 truncate mt-0.5">
-                            {song.artists}
-                          </p>
+                          <div className="text-[11px] text-white/55 truncate mt-0.5">
+                            <ArtistNames artists={song.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/55" />
+                          </div>
                         </div>
                       </div>
 
@@ -888,9 +889,9 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                               {album.title}
                             </h4>
                           </div>
-                          <p className="text-xs text-white/60 truncate mt-0.5">
-                            {album.artist}
-                          </p>
+                          <div className="text-xs text-white/60 truncate mt-0.5">
+                            <ArtistNames artists={album.artist} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/60" />
+                          </div>
                           <div className="flex items-center gap-1.5 mt-1">
                             <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-white/10 text-white/80">
                               {album.genre || 'V-Pop'}

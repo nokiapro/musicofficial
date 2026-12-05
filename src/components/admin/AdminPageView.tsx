@@ -45,6 +45,7 @@ import { AdminApiKeysTab } from './AdminApiKeysTab';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
+import { ArtistNames } from '../common/ArtistNames';
 
 export const AdminPageView: React.FC = () => {
   const {
@@ -1027,7 +1028,9 @@ export const AdminPageView: React.FC = () => {
                               {song.audioFormat}
                             </span>
                           </div>
-                          <p className="text-[11px] text-white/60 truncate mt-0.5">{song.artists}</p>
+                          <div className="text-[11px] text-white/60 truncate mt-0.5">
+                            <ArtistNames artists={song.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/60" />
+                          </div>
                           <div className="flex items-center gap-2 mt-1 text-[10px] flex-wrap">
                             <span className="font-mono text-amber-300 font-bold">
                               {(song.price ?? 20000).toLocaleString('vi-VN')} đ
@@ -1121,7 +1124,7 @@ export const AdminPageView: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-3 px-4 text-white/80 font-medium truncate">
-                            {song.artists}
+                            <ArtistNames artists={song.artists} interactive={false} badgeClassName="w-3.5 h-3.5" linkClassName="text-white/80" />
                           </td>
                           <td className="py-3 px-4 text-center">
                             <span

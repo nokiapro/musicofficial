@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Plus, Check, ListPlus, FolderPlus } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
-import { formatArtistsString } from '../../utils/artistUtils';
+import { ArtistNames } from './ArtistNames';
 import { useAnimatedData } from '../../hooks/useAnimatedPresence';
 
 export const PlaylistModal: React.FC = () => {
@@ -121,7 +121,9 @@ export const PlaylistModal: React.FC = () => {
           </div>
           <div className="min-w-0 flex-1 truncate">
             <h3 className="text-xs font-bold text-white truncate">{activeSong.title}</h3>
-            <p className="text-[10px] text-white/50 truncate">{formatArtistsString(activeSong.artists)}</p>
+            <div className="text-[10px] text-white/50 truncate">
+              <ArtistNames artists={activeSong.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/50" />
+            </div>
           </div>
         </div>
 

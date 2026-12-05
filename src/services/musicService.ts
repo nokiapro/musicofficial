@@ -1,6 +1,5 @@
 import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo } from 'firebase/database';
-import { doc, getDoc, setDoc, getDocs, collection, deleteDoc, query as fsQuery, where } from 'firebase/firestore';
-import { rtdb, db, auth } from './firebase';
+import { rtdb, auth, getLazyFirestore } from './firebase';
 import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
 
 // Recursively strips all undefined properties from objects/arrays so Firebase never throws "value argument contains undefined"
@@ -480,6 +479,7 @@ export const MusicService = {
 
     // Attempt Firestore fallback
     try {
+      const { db, collection, getDocs } = await getLazyFirestore();
       const colRef = collection(db, 'songs');
       const docsSnap = await getDocs(colRef);
       if (!docsSnap.empty) {
@@ -549,6 +549,7 @@ export const MusicService = {
 
       if (!loadedAll) {
         try {
+          const { db, collection, getDocs } = await getLazyFirestore();
           const docsSnap = await getDocs(collection(db, 'song_masters'));
           docsSnap.forEach((d: any) => {
             const val = d.data();
@@ -564,6 +565,7 @@ export const MusicService = {
     const targetIds = Array.from(new Set([...(purchasedIds || []), ...(freeSongIds || [])])).filter(Boolean);
     if (targetIds.length === 0) return result;
 
+    const missingIds: string[] = [];
     await Promise.all(
       targetIds.map(async (songId) => {
         try {
@@ -574,16 +576,26 @@ export const MusicService = {
             return;
           }
         } catch (e) {}
-
-        try {
-          const fsSnap = await getDoc(doc(db, 'song_masters', songId));
-          if (fsSnap.exists()) {
-            const val = fsSnap.data();
-            result[songId] = { mp3Url: val.mp3Url || '', wavUrl: val.wavUrl || '' };
-          }
-        } catch (e) {}
+        missingIds.push(songId);
       })
     );
+
+    if (missingIds.length > 0) {
+      try {
+        const { db, doc, getDoc } = await getLazyFirestore();
+        await Promise.all(
+          missingIds.map(async (songId) => {
+            try {
+              const fsSnap = await getDoc(doc(db, 'song_masters', songId));
+              if (fsSnap.exists()) {
+                const val = fsSnap.data();
+                result[songId] = { mp3Url: val.mp3Url || '', wavUrl: val.wavUrl || '' };
+              }
+            } catch (e) {}
+          })
+        );
+      } catch (e) {}
+    }
 
     return result;
   },
@@ -598,6 +610,7 @@ export const MusicService = {
       }
     } catch (e) {}
     try {
+      const { db, doc, getDoc } = await getLazyFirestore();
       const fsSnap = await getDoc(doc(db, 'song_masters', songId));
       if (fsSnap.exists()) {
         const val = fsSnap.data();
@@ -653,6 +666,7 @@ export const MusicService = {
 
     // 2. Also sync to Cloud Firestore (public `songs` + protected `song_masters`)
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       for (const song of cleanSongs) {
         if (song && song.id) {
           await setDoc(doc(db, 'song_masters', song.id), sanitizeForFirestore(this.toSongMasterPayload(song)), { merge: true });
@@ -695,6 +709,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       await setDoc(doc(db, 'song_masters', song.id), sanitizeForFirestore(masterPayload), { merge: true });
       await setDoc(doc(db, 'songs', song.id), sanitizeForFirestore(publicPayload), { merge: true });
       firestoreSuccess = true;
@@ -722,6 +737,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       await setDoc(doc(db, 'songs', songId), { playCount: newCount }, { merge: true });
     } catch (err) {
       console.warn('Firestore playCount update warning:', err);
@@ -740,6 +756,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc, deleteDoc } = await getLazyFirestore();
       const docRef = doc(db, 'songs', songId);
       await setDoc(docRef, { deleted: true }, { merge: true });
       await deleteDoc(doc(db, 'song_masters', songId));
@@ -769,6 +786,7 @@ export const MusicService = {
 
     // Attempt Firestore fallback for members
     try {
+      const { db, collection, getDocs } = await getLazyFirestore();
       const colRef = collection(db, 'members');
       const docsSnap = await getDocs(colRef);
       if (!docsSnap.empty) {
@@ -830,37 +848,42 @@ export const MusicService = {
 
   async fetchMemberByUid(uid: string): Promise<AppUser | null> {
     if (!uid) return null;
-    const [rtdbRes, fsRes] = await Promise.allSettled([
-      get(ref(rtdb, `members/${uid}`)),
-      getDoc(doc(db, 'members', uid)),
-    ]);
+    let rtdbMember: AppUser | null = null;
+    try {
+      const rtdbSnap = await get(ref(rtdb, `members/${uid}`));
+      if (rtdbSnap.exists()) {
+        rtdbMember = rtdbSnap.val() as AppUser;
+      }
+    } catch {}
 
-    const rtdbMember: AppUser | null =
-      rtdbRes.status === 'fulfilled' && rtdbRes.value.exists() ? (rtdbRes.value.val() as AppUser) : null;
-    const fsMember: AppUser | null =
-      fsRes.status === 'fulfilled' && fsRes.value.exists() ? (fsRes.value.data() as AppUser) : null;
+    // Avoid loading Firestore chunk when primary RTDB profile exists
+    if (rtdbMember) {
+      return {
+        ...rtdbMember,
+        uid: rtdbMember.uid || uid,
+        purchasedSongIds: Array.isArray(rtdbMember.purchasedSongIds) ? rtdbMember.purchasedSongIds : [],
+        likedSongIds: Array.isArray(rtdbMember.likedSongIds) ? rtdbMember.likedSongIds : [],
+        likedAlbumIds: Array.isArray(rtdbMember.likedAlbumIds) ? rtdbMember.likedAlbumIds : [],
+      };
+    }
 
-    if (!rtdbMember && !fsMember) return null;
+    let fsMember: AppUser | null = null;
+    try {
+      const { db, doc, getDoc } = await getLazyFirestore();
+      const fsSnap = await getDoc(doc(db, 'members', uid));
+      if (fsSnap.exists()) {
+        fsMember = fsSnap.data() as AppUser;
+      }
+    } catch {}
 
-    const base = { ...(fsMember || {}), ...(rtdbMember || {}) } as AppUser;
-    const rtdbLikes = Array.isArray(rtdbMember?.likedSongIds) ? rtdbMember.likedSongIds : [];
-    const fsLikes = Array.isArray(fsMember?.likedSongIds) ? fsMember.likedSongIds : [];
-    const mergedLikes = Array.from(new Set([...rtdbLikes, ...fsLikes]));
-
-    const rtdbAlbumLikes = Array.isArray(rtdbMember?.likedAlbumIds) ? rtdbMember.likedAlbumIds : [];
-    const fsAlbumLikes = Array.isArray(fsMember?.likedAlbumIds) ? fsMember.likedAlbumIds : [];
-    const mergedAlbumLikes = Array.from(new Set([...rtdbAlbumLikes, ...fsAlbumLikes]));
-
-    const rtdbPurchased = Array.isArray(rtdbMember?.purchasedSongIds) ? rtdbMember.purchasedSongIds : [];
-    const fsPurchased = Array.isArray(fsMember?.purchasedSongIds) ? fsMember.purchasedSongIds : [];
-    const mergedPurchased = Array.from(new Set([...rtdbPurchased, ...fsPurchased]));
+    if (!fsMember) return null;
 
     return {
-      ...base,
-      uid: base.uid || uid,
-      purchasedSongIds: mergedPurchased,
-      likedSongIds: mergedLikes,
-      likedAlbumIds: mergedAlbumLikes,
+      ...fsMember,
+      uid: fsMember.uid || uid,
+      purchasedSongIds: Array.isArray(fsMember.purchasedSongIds) ? fsMember.purchasedSongIds : [],
+      likedSongIds: Array.isArray(fsMember.likedSongIds) ? fsMember.likedSongIds : [],
+      likedAlbumIds: Array.isArray(fsMember.likedAlbumIds) ? fsMember.likedAlbumIds : [],
     };
   },
 
@@ -919,23 +942,31 @@ export const MusicService = {
 
   async fetchDailyCheckIn(uid: string): Promise<DailyCheckInState | null> {
     if (!uid) return null;
-    const [rtdbRes, fsUserRes] = await Promise.allSettled([
-      get(ref(rtdb, `users/${uid}/daily_checkin`)),
-      getDoc(doc(db, 'users', uid)),
-    ]);
-
-    const rtdbRaw =
-      rtdbRes.status === 'fulfilled' && rtdbRes.value.exists() ? rtdbRes.value.val() : null;
-    const fsRaw =
-      fsUserRes.status === 'fulfilled' && fsUserRes.value.exists()
-        ? fsUserRes.value.data()?.dailyCheckIn || null
-        : null;
+    let rtdbRaw: any = null;
+    try {
+      const rtdbSnap = await get(ref(rtdb, `users/${uid}/daily_checkin`));
+      if (rtdbSnap.exists()) {
+        rtdbRaw = rtdbSnap.val();
+      }
+    } catch {}
 
     const rtdbNorm = normalizeDailyCheckInState(rtdbRaw);
-    const fsNorm = normalizeDailyCheckInState(fsRaw);
+    if (rtdbNorm) {
+      return mergeDailyCheckInStates(rtdbNorm, null);
+    }
 
-    if (!rtdbNorm && !fsNorm) return null;
-    return mergeDailyCheckInStates(rtdbNorm, fsNorm);
+    let fsRaw: any = null;
+    try {
+      const { db, doc, getDoc } = await getLazyFirestore();
+      const fsSnap = await getDoc(doc(db, 'users', uid));
+      if (fsSnap.exists()) {
+        fsRaw = fsSnap.data()?.dailyCheckIn || null;
+      }
+    } catch {}
+
+    const fsNorm = normalizeDailyCheckInState(fsRaw);
+    if (!fsNorm) return null;
+    return mergeDailyCheckInStates(null, fsNorm);
   },
 
   subscribeToDailyCheckIn(uid: string, onUpdate: (state: DailyCheckInState) => void): () => void {
@@ -977,11 +1008,14 @@ export const MusicService = {
 
     const [rtdbRes, fsRes] = await Promise.allSettled([
       set(ref(rtdb, `users/${uid}/daily_checkin`), payload),
-      setDoc(
-        doc(db, 'users', uid),
-        { dailyCheckIn: payload, updatedAt: Date.now() },
-        { merge: true }
-      ),
+      (async () => {
+        const { db, doc, setDoc } = await getLazyFirestore();
+        return setDoc(
+          doc(db, 'users', uid),
+          { dailyCheckIn: payload, updatedAt: Date.now() },
+          { merge: true }
+        );
+      })(),
     ]);
 
     const rtdbOk = rtdbRes.status === 'fulfilled';
@@ -1028,9 +1062,10 @@ export const MusicService = {
       } catch {}
     }
     try {
-      await setDoc(doc(db, 'members', uid), cleanForFirebase(payload), { merge: true });
-    } catch {
+      const { db, doc, setDoc } = await getLazyFirestore();
       try {
+        await setDoc(doc(db, 'members', uid), cleanForFirebase(payload), { merge: true });
+      } catch {
         await setDoc(
           doc(db, 'members', uid),
           cleanForFirebase({
@@ -1039,8 +1074,8 @@ export const MusicService = {
           }),
           { merge: true }
         );
-      } catch {}
-    }
+      }
+    } catch {}
     return rtdbOk;
   },
 
@@ -1099,6 +1134,7 @@ export const MusicService = {
 
     // Save to Cloud Firestore
     try {
+      const { db, doc, setDoc, deleteDoc } = await getLazyFirestore();
       for (const m of cleanMembers) {
         if (m && m.uid) {
           const fsMember = sanitizeForFirestore(m);
@@ -1154,6 +1190,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc, deleteDoc } = await getLazyFirestore();
       await setDoc(doc(db, 'members', member.uid), sanitizeForFirestore(clean), { merge: true });
       const isUserAdmin = member.role === 'admin' ||
         (member.email && (member.email.toLowerCase().trim() === 'admin@xuanken.vn' || member.email.toLowerCase().trim() === 'phamthikimthanh.qy@gmail.com'));
@@ -1183,6 +1220,7 @@ export const MusicService = {
       await set(ref(rtdb, `admins/${uid}`), null);
     } catch (e) {}
     try {
+      const { db, doc, deleteDoc } = await getLazyFirestore();
       await deleteDoc(doc(db, 'members', uid));
       await deleteDoc(doc(db, 'admins', uid));
     } catch (e) {}
@@ -1193,11 +1231,13 @@ export const MusicService = {
     if (!uid && !isAdmin) return [];
     const byId = new Map<string, Playlist>();
 
+    let rtdbOk = false;
     try {
       const targetRef = isAdmin
         ? ref(rtdb, 'playlists')
         : rtdbQuery(ref(rtdb, 'playlists'), orderByChild('userId'), equalTo(uid!));
       const snapshot = await get(targetRef);
+      rtdbOk = true;
       if (snapshot.exists()) {
         const data = snapshot.val() || {};
         Object.values(data).forEach((p: any) => {
@@ -1216,29 +1256,32 @@ export const MusicService = {
       console.warn('Firebase RTDB playlists fetch notice:', err);
     }
 
-    try {
-      const colRef = collection(db, 'playlists');
-      const targetQuery = isAdmin
-        ? colRef
-        : fsQuery(colRef, where('userId', '==', uid!));
-      const docsSnap = await getDocs(targetQuery);
-      if (!docsSnap.empty) {
-        docsSnap.forEach((d: any) => {
-          const val = d.data();
-          if (val && (val.id || d.id) && !byId.has(val.id || d.id)) {
-            byId.set(val.id || d.id, {
-              ...val,
-              id: val.id || d.id,
-              ...(typeof val.coverImage === 'string' && val.coverImage
-                ? { coverImage: normalizeLegacyLogoUrl(val.coverImage) }
-                : {}),
-              songIds: Array.isArray(val.songIds) ? val.songIds : [],
-            } as Playlist);
-          }
-        });
+    if (!rtdbOk || byId.size === 0) {
+      try {
+        const { db, collection, getDocs, query: fsQuery, where } = await getLazyFirestore();
+        const colRef = collection(db, 'playlists');
+        const targetQuery = isAdmin
+          ? colRef
+          : fsQuery(colRef, where('userId', '==', uid!));
+        const docsSnap = await getDocs(targetQuery);
+        if (!docsSnap.empty) {
+          docsSnap.forEach((d: any) => {
+            const val = d.data();
+            if (val && (val.id || d.id) && !byId.has(val.id || d.id)) {
+              byId.set(val.id || d.id, {
+                ...val,
+                id: val.id || d.id,
+                ...(typeof val.coverImage === 'string' && val.coverImage
+                  ? { coverImage: normalizeLegacyLogoUrl(val.coverImage) }
+                  : {}),
+                songIds: Array.isArray(val.songIds) ? val.songIds : [],
+              } as Playlist);
+            }
+          });
+        }
+      } catch (err) {
+        console.warn('Firestore playlists fetch notice:', err);
       }
-    } catch (err) {
-      console.warn('Firestore playlists fetch notice:', err);
     }
 
     return Array.from(byId.values());
@@ -1302,6 +1345,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       for (const p of clean) {
         if (p && p.id) {
           await setDoc(doc(db, 'playlists', p.id), p, { merge: true });
@@ -1333,6 +1377,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       await setDoc(doc(db, 'playlists', clean.id), clean);
       success = true;
     } catch (err: any) {
@@ -1349,6 +1394,7 @@ export const MusicService = {
       await set(pRef, null);
     } catch (e) {}
     try {
+      const { db, doc, deleteDoc } = await getLazyFirestore();
       await deleteDoc(doc(db, 'playlists', id));
     } catch (e) {}
   },
@@ -1486,6 +1532,7 @@ export const MusicService = {
       }
     }
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       await setDoc(doc(db, 'purchases', purchase.id), clean, { merge: true });
     } catch (e) {
       console.warn('Firestore recordPurchase notice:', e);
@@ -1608,42 +1655,47 @@ export const MusicService = {
 
     // 3. Write to Cloud Firestore safely (sanitizing strings > 850KB so Firestore 1MB field limit never aborts sync)
     let fsWritesOk = 0;
-    for (const s of cleanSongs) {
-      if (!s?.id) continue;
-      try {
-        await setDoc(doc(db, 'songs', s.id), sanitizeForFirestore(this.toPublicSongPayload(s)), { merge: true });
-        await setDoc(doc(db, 'song_masters', s.id), sanitizeForFirestore(this.toSongMasterPayload(s)), { merge: true });
-        fsWritesOk++;
-      } catch (err: any) {
-        fsErrors.push(`songs/${s.id}: ${err?.message || String(err)}`);
+    try {
+      const { db, doc, setDoc } = await getLazyFirestore();
+      for (const s of cleanSongs) {
+        if (!s?.id) continue;
+        try {
+          await setDoc(doc(db, 'songs', s.id), sanitizeForFirestore(this.toPublicSongPayload(s)), { merge: true });
+          await setDoc(doc(db, 'song_masters', s.id), sanitizeForFirestore(this.toSongMasterPayload(s)), { merge: true });
+          fsWritesOk++;
+        } catch (err: any) {
+          fsErrors.push(`songs/${s.id}: ${err?.message || String(err)}`);
+        }
       }
-    }
-    for (const m of cleanMembers) {
-      if (!m?.uid) continue;
-      try {
-        await setDoc(doc(db, 'members', m.uid), sanitizeForFirestore(m), { merge: true });
-        fsWritesOk++;
-      } catch (err: any) {
-        fsErrors.push(`members/${m.uid}: ${err?.message || String(err)}`);
+      for (const m of cleanMembers) {
+        if (!m?.uid) continue;
+        try {
+          await setDoc(doc(db, 'members', m.uid), sanitizeForFirestore(m), { merge: true });
+          fsWritesOk++;
+        } catch (err: any) {
+          fsErrors.push(`members/${m.uid}: ${err?.message || String(err)}`);
+        }
       }
-    }
-    for (const v of cleanVouchers) {
-      if (!v?.id) continue;
-      try {
-        await setDoc(doc(db, 'vouchers', v.id), sanitizeForFirestore(v), { merge: true });
-        fsWritesOk++;
-      } catch (err: any) {
-        fsErrors.push(`vouchers/${v.id}: ${err?.message || String(err)}`);
+      for (const v of cleanVouchers) {
+        if (!v?.id) continue;
+        try {
+          await setDoc(doc(db, 'vouchers', v.id), sanitizeForFirestore(v), { merge: true });
+          fsWritesOk++;
+        } catch (err: any) {
+          fsErrors.push(`vouchers/${v.id}: ${err?.message || String(err)}`);
+        }
       }
-    }
-    for (const a of cleanAlbums) {
-      if (!a?.id) continue;
-      try {
-        await setDoc(doc(db, 'exclusive_albums', a.id), sanitizeForFirestore(cleanForFirebase(a)), { merge: true });
-        fsWritesOk++;
-      } catch (err: any) {
-        fsErrors.push(`exclusive_albums/${a.id}: ${err?.message || String(err)}`);
+      for (const a of cleanAlbums) {
+        if (!a?.id) continue;
+        try {
+          await setDoc(doc(db, 'exclusive_albums', a.id), sanitizeForFirestore(cleanForFirebase(a)), { merge: true });
+          fsWritesOk++;
+        } catch (err: any) {
+          fsErrors.push(`exclusive_albums/${a.id}: ${err?.message || String(err)}`);
+        }
       }
+    } catch (err: any) {
+      fsErrors.push(err?.message || String(err));
     }
 
     firestoreSuccess = fsWritesOk > 0 && fsErrors.length === 0;
@@ -1789,6 +1841,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       await setDoc(doc(db, 'members', uid), sanitizeForFirestore(clean), { merge: true });
     } catch (e) {
       console.warn('User settings Firestore save notice:', e);
@@ -1821,6 +1874,7 @@ export const MusicService = {
       console.warn('Site settings RTDB fetch notice:', e);
     }
     try {
+      const { db, doc, getDoc } = await getLazyFirestore();
       const fsSnap = await getDoc(doc(db, 'site_settings', 'global'));
       if (fsSnap.exists()) {
         return normalizeSiteSettingsUrls(fsSnap.data());
@@ -1841,7 +1895,8 @@ export const MusicService = {
             onUpdate(normalizeSiteSettingsUrls(snapshot.val()));
           } else if (!didFallback) {
             didFallback = true;
-            getDoc(doc(db, 'site_settings', 'global'))
+            getLazyFirestore()
+              .then(({ db, doc, getDoc }) => getDoc(doc(db, 'site_settings', 'global')))
               .then((fsSnap) => {
                 if (fsSnap.exists()) onUpdate(normalizeSiteSettingsUrls(fsSnap.data()));
               })
@@ -1870,6 +1925,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       await setDoc(doc(db, 'site_settings', 'global'), clean);
       firestoreSaved = true;
     } catch (e) {
@@ -1929,6 +1985,7 @@ export const MusicService = {
           memberUpdate.crossfadeDuration = crossfadeDuration;
         }
         await update(ref(rtdb, `members/${uid}`), memberUpdate);
+        const { db, doc, setDoc } = await getLazyFirestore();
         await setDoc(doc(db, 'members', uid), memberUpdate, { merge: true });
       }
     } catch (e) {
@@ -1963,6 +2020,7 @@ export const MusicService = {
 
     // Try Firestore fallback
     try {
+      const { db, collection, getDocs } = await getLazyFirestore();
       const colRef = collection(db, 'exclusive_albums');
       const docsSnap = await getDocs(colRef);
       if (!docsSnap.empty) {
@@ -1979,6 +2037,7 @@ export const MusicService = {
       // ignore
     }
 
+    const { DEFAULT_EXCLUSIVE_ALBUMS } = await import('./defaultAlbums');
     return DEFAULT_EXCLUSIVE_ALBUMS.map((a, idx) => sanitizeAlbum(a, a.id || `alb-${idx}`));
   },
 
@@ -2014,6 +2073,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, collection, getDocs, doc, deleteDoc, setDoc } = await getLazyFirestore();
       const colRef = collection(db, 'exclusive_albums');
       const docsSnap = await getDocs(colRef);
       const remainingIds = new Set(cleanAlbums.map((a) => a.id));
@@ -2048,11 +2108,13 @@ export const MusicService = {
       await set(ref(rtdb, `exclusive_albums/${albumId}`), null);
     } catch (e) {}
     try {
+      const { db, doc, deleteDoc } = await getLazyFirestore();
       await deleteDoc(doc(db, 'exclusive_albums', albumId));
     } catch (e) {}
   },
 
   async seedDefaultAlbums(): Promise<{ success: boolean; error?: string }> {
+    const { DEFAULT_EXCLUSIVE_ALBUMS } = await import('./defaultAlbums');
     const defaults = DEFAULT_EXCLUSIVE_ALBUMS.map((a, idx) => sanitizeAlbum(a, a.id || `alb-${idx}`));
     return await this.saveExclusiveAlbums(defaults);
   },
@@ -2117,6 +2179,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, collection, getDocs } = await getLazyFirestore();
       const docsSnap = await getDocs(collection(db, 'artist_bios'));
       if (!docsSnap.empty) {
         const list: ArtistBio[] = [];
@@ -2181,6 +2244,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       for (const b of clean) {
         if (b && b.id) {
           await setDoc(doc(db, 'artist_bios', b.id), b, { merge: true });
@@ -2207,6 +2271,7 @@ export const MusicService = {
     }
 
     try {
+      const { db, doc, setDoc } = await getLazyFirestore();
       await setDoc(doc(db, 'artist_bios', bio.id), clean, { merge: true });
       success = true;
     } catch (err: any) {
@@ -2221,6 +2286,7 @@ export const MusicService = {
       await set(ref(rtdb, `artist_bios/${id}`), null);
     } catch (e) {}
     try {
+      const { db, doc, deleteDoc } = await getLazyFirestore();
       await deleteDoc(doc(db, 'artist_bios', id));
     } catch (e) {}
   },
@@ -2250,6 +2316,7 @@ export const MusicService = {
 
     // 2. Firestore songs
     try {
+      const { db, collection, getDocs, doc, setDoc } = await getLazyFirestore();
       const fsSongsSnap = await getDocs(collection(db, 'songs'));
       if (!fsSongsSnap.empty) {
         const fsTasks: Promise<void>[] = [];
@@ -2362,304 +2429,6 @@ export const MusicService = {
     return migratedCount;
   },
 };
-
-export const DEFAULT_EXCLUSIVE_ALBUMS: ExclusiveAlbum[] = [
-  {
-    id: 'alb-xk-01',
-    title: 'Album Nhạc Trẻ Hay',
-    artist: 'XuanKen Official',
-    coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-    description: 'Tuyển tập những ca khúc nhạc trẻ hay nhất được yêu thích từ XuanKen Music.',
-    releaseYear: '2026',
-    genre: 'Nhạc Trẻ / V-Pop',
-    createdAt: new Date().toISOString(),
-    songs: [
-      {
-        id: 'albsong-01-01',
-        albumId: 'alb-xk-01',
-        stt: 1,
-        title: 'Bản Tình Ca Đầu Tiên',
-        artists: 'XuanKen',
-        duration: 235,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Bản Tình Ca Đầu Tiên - XuanKen\n[00:15.00] Từng lời ca anh viết cho riêng em...\n[00:30.00] Nguyện yêu em qua bao tháng năm dài...',
-        lyrics: [
-          { time: 0, text: 'Bản Tình Ca Đầu Tiên - XuanKen' },
-          { time: 15, text: 'Từng lời ca anh viết cho riêng em...' },
-          { time: 30, text: 'Nguyện yêu em qua bao tháng năm dài...' },
-        ],
-        playCount: 1520,
-      },
-      {
-        id: 'albsong-01-02',
-        albumId: 'alb-xk-01',
-        stt: 2,
-        title: 'Anh Yêu Em Sai Thời Điểm',
-        artists: 'XuanKen',
-        duration: 248,
-        audioFormat: 'WAV',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Anh Yêu Em Sai Thời Điểm - XuanKen\n[00:18.00] Gặp nhau đúng người nhưng sai thời điểm...\n[00:36.00] Để giờ đây chỉ còn lại tiếc nuối...',
-        lyrics: [
-          { time: 0, text: 'Anh Yêu Em Sai Thời Điểm - XuanKen' },
-          { time: 18, text: 'Gặp nhau đúng người nhưng sai thời điểm...' },
-          { time: 36, text: 'Để giờ đây chỉ còn lại tiếc nuối...' },
-        ],
-        playCount: 1890,
-      },
-      {
-        id: 'albsong-01-03',
-        albumId: 'alb-xk-01',
-        stt: 3,
-        title: 'Cầu Vồng Khuyết',
-        artists: 'XuanKen',
-        duration: 230,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Cầu Vồng Khuyết - XuanKen\n[00:16.00] Có ai đã từng nói câu chung tình...\n[00:32.00] Cầu vồng khuyết mang theo nỗi nhớ em...',
-        lyrics: [
-          { time: 0, text: 'Cầu Vồng Khuyết - XuanKen' },
-          { time: 16, text: 'Có ai đã từng nói câu chung tình...' },
-          { time: 32, text: 'Cầu vồng khuyết mang theo nỗi nhớ em...' },
-        ],
-        playCount: 1420,
-      },
-      {
-        id: 'albsong-01-04',
-        albumId: 'alb-xk-01',
-        stt: 4,
-        title: 'Chỉ Còn Nỗi Nhớ',
-        artists: 'XuanKen',
-        duration: 220,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CHICONNOINHO-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CHICONNOINHO-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CHICONNOINHO-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Chỉ Còn Nỗi Nhớ - XuanKen\n[00:15.00] Đêm buông xuống góc phố vắng tanh...\n[00:30.00] Chỉ còn nỗi nhớ anh dành trọn cho em...',
-        lyrics: [
-          { time: 0, text: 'Chỉ Còn Nỗi Nhớ - XuanKen' },
-          { time: 15, text: 'Đêm buông xuống góc phố vắng tanh...' },
-          { time: 30, text: 'Chỉ còn nỗi nhớ anh dành trọn cho em...' },
-        ],
-        playCount: 1250,
-      },
-      {
-        id: 'albsong-01-05',
-        albumId: 'alb-xk-01',
-        stt: 5,
-        title: 'Có Chút Ngọt Ngào',
-        artists: 'XuanKen',
-        duration: 210,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/COCHUTNGOTNGAONAM-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/COCHUTNGOTNGAONAM-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/COCHUTNGOTNGAONAM-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Có Chút Ngọt Ngào - XuanKen\n[00:14.00] Có chút ngọt ngào vương trên môi...\n[00:28.00] Khi ta bên nhau ngắm ánh sao trời...',
-        lyrics: [
-          { time: 0, text: 'Có Chút Ngọt Ngào - XuanKen' },
-          { time: 14, text: 'Có chút ngọt ngào vương trên môi...' },
-          { time: 28, text: 'Khi ta bên nhau ngắm ánh sao trời...' },
-        ],
-        playCount: 1680,
-      },
-      {
-        id: 'albsong-01-06',
-        albumId: 'alb-xk-01',
-        stt: 6,
-        title: 'Đến Cuối Vẫn Là Anh',
-        artists: 'XuanKen',
-        duration: 240,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/DENCUOIVANLAANH-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/DENCUOIVANLAANH-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/DENCUOIVANLAANH-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Đến Cuối Vẫn Là Anh - XuanKen\n[00:15.00] Đi qua giông bão cuộc đời này...\n[00:30.00] Người bên em đến cuối vẫn là anh...',
-        lyrics: [
-          { time: 0, text: 'Đến Cuối Vẫn Là Anh - XuanKen' },
-          { time: 15, text: 'Đi qua giông bão cuộc đời này...' },
-          { time: 30, text: 'Người bên em đến cuối vẫn là anh...' },
-        ],
-        playCount: 1730,
-      },
-      {
-        id: 'albsong-01-07',
-        albumId: 'alb-xk-01',
-        stt: 7,
-        title: 'Đơn Giản Anh Yêu Em',
-        artists: 'XuanKen',
-        duration: 215,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/DONGIANANHYEUEM-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/DONGIANANHYEUEM-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/DONGIANANHYEUEM-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Đơn Giản Anh Yêu Em - XuanKen\n[00:16.00] Đơn giản vì anh yêu em rất nhiều...\n[00:32.00] Tình yêu chân thành không cần đắn đo...',
-        lyrics: [
-          { time: 0, text: 'Đơn Giản Anh Yêu Em - XuanKen' },
-          { time: 16, text: 'Đơn giản vì anh yêu em rất nhiều...' },
-          { time: 32, text: 'Tình yêu chân thành không cần đắn đo...' },
-        ],
-        playCount: 2100,
-      },
-      {
-        id: 'albsong-01-08',
-        albumId: 'alb-xk-01',
-        stt: 8,
-        title: 'Ngồi Bên Em',
-        artists: 'XuanKen',
-        duration: 225,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/NGOIBENEM-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/NGOIBENEM-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/NGOIBENEM-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Ngồi Bên Em - XuanKen\n[00:15.00] Ngồi bên em dưới chiều hoàng hôn ấm...\n[00:30.00] Nắm chặt tay nhau không rời xa...',
-        lyrics: [
-          { time: 0, text: 'Ngồi Bên Em - XuanKen' },
-          { time: 15, text: 'Ngồi bên em dưới chiều hoàng hôn ấm...' },
-          { time: 30, text: 'Nắm chặt tay nhau không rời xa...' },
-        ],
-        playCount: 1450,
-      },
-      {
-        id: 'albsong-01-09',
-        albumId: 'alb-xk-01',
-        stt: 9,
-        title: 'Từng Là Thanh Xuân Của Nhau',
-        artists: 'XuanKen',
-        duration: 245,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/TUNGLATHANHXUANCUANHAU-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/TUNGLATHANHXUANCUANHAU-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/TUNGLATHANHXUANCUANHAU-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Từng Là Thanh Xuân Của Nhau - XuanKen\n[00:18.00] Chúng ta từng là thanh xuân tuyệt đẹp...\n[00:36.00] Kỷ niệm ấy mãi khắc sâu trong tim...',
-        lyrics: [
-          { time: 0, text: 'Từng Là Thanh Xuân Của Nhau - XuanKen' },
-          { time: 18, text: 'Chúng ta từng là thanh xuân tuyệt đẹp...' },
-          { time: 36, text: 'Kỷ niệm ấy mãi khắc sâu trong tim...' },
-        ],
-        playCount: 2340,
-      },
-      {
-        id: 'albsong-01-10',
-        albumId: 'alb-xk-01',
-        stt: 10,
-        title: 'Yêu Là Phải Vui',
-        artists: 'XuanKen',
-        duration: 200,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/YEULAPHAIZUI-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/YEULAPHAIZUI-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/YEULAPHAIZUI-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Yêu Là Phải Vui - XuanKen\n[00:14.00] Yêu là phải vui cùng cười thật tươi nhé...\n[00:28.00] Cuộc đời ngắn lắm buồn phiền làm chi...',
-        lyrics: [
-          { time: 0, text: 'Yêu Là Phải Vui - XuanKen' },
-          { time: 14, text: 'Yêu là phải vui cùng cười thật tươi nhé...' },
-          { time: 28, text: 'Cuộc đời ngắn lắm buồn phiền làm chi...' },
-        ],
-        playCount: 1980,
-      },
-    ],
-  },
-  {
-    id: 'alb-xk-02',
-    title: 'Acoustic Healing V-Pop 2026',
-    artist: 'Nhiều Nghệ Sĩ',
-    coverImage: 'https://images.unsplash.com/photo-1445985543469-221a5a449231?w=600&auto=format&fit=crop&q=80',
-    description: 'Tuyển tập những thanh âm mộc mạc của tiếng đàn guitar gỗ, xoa dịu tâm hồn bạn mỗi đêm muộn.',
-    releaseYear: '2026',
-    genre: 'Acoustic / Indie',
-    createdAt: new Date().toISOString(),
-    songs: [
-      {
-        id: 'albsong-02-01',
-        albumId: 'alb-xk-02',
-        stt: 1,
-        title: 'Chạm Khẽ Tim Anh',
-        artists: 'Quốc Bảo (Acoustic Version)',
-        duration: 210,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1445985543469-221a5a449231?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/COCHUTNGOTNGAONAM-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/COCHUTNGOTNGAONAM-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/COCHUTNGOTNGAONAM-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Chạm Khẽ Tim Anh - Acoustic Version\n[00:15.00] Từng nốt nhạc buông lơi trong chiều vắng...\n[00:30.00] Em có nghe thấy tiếng con tim anh...',
-        lyrics: [
-          { time: 0, text: 'Chạm Khẽ Tim Anh - Acoustic Version' },
-          { time: 15, text: 'Từng nốt nhạc buông lơi trong chiều vắng...' },
-          { time: 30, text: 'Em có nghe thấy tiếng con tim anh...' },
-        ],
-        playCount: 430,
-      },
-      {
-        id: 'albsong-02-02',
-        albumId: 'alb-xk-02',
-        stt: 2,
-        title: 'Đêm Ngắm Sao',
-        artists: 'Thanh Trúc Guitar',
-        duration: 225,
-        audioFormat: 'WAV',
-        coverImage: 'https://images.unsplash.com/photo-1445985543469-221a5a449231?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/NGOIBENEM-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/NGOIBENEM-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/NGOIBENEM-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Đêm Ngắm Sao - Thanh Trúc Guitar\n[00:20.00] Đêm nay trăng thanh gió mát ngàn trùng...',
-        lyrics: [
-          { time: 0, text: 'Đêm Ngắm Sao - Thanh Trúc Guitar' },
-          { time: 20, text: 'Đêm nay trăng thanh gió mát ngàn trùng...' },
-        ],
-        playCount: 610,
-      },
-    ],
-  },
-  {
-    id: 'alb-xk-03',
-    title: 'Remix Bass House Nonstop',
-    artist: 'XuanKen & DJ Hoàng',
-    coverImage: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=600&auto=format&fit=crop&q=80',
-    description: 'Bass đập căng cực, quẩy tung nóc với những bản phối độc quyền chỉ có tại album XuanKen Music.',
-    releaseYear: '2026',
-    genre: 'Vinahouse / EDM',
-    createdAt: new Date().toISOString(),
-    songs: [
-      {
-        id: 'albsong-03-01',
-        albumId: 'alb-xk-03',
-        stt: 1,
-        title: 'Vũ Điệu Ánh Sáng (EDM Mix)',
-        artists: 'DJ Hoàng ft. XuanKen',
-        duration: 200,
-        audioFormat: 'MP3',
-        coverImage: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=600&auto=format&fit=crop&q=80',
-        mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/YEULAPHAIZUI-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/YEULAPHAIZUI-XUANKEN.mp3',
-        demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/YEULAPHAIZUI-XUANKEN.mp3',
-        lrcRaw: '[00:00.00] Vũ Điệu Ánh Sáng (EDM Mix)\n[00:15.00] Put your hands up in the air!\n[00:30.00] 3 2 1 Drop!',
-        lyrics: [
-          { time: 0, text: 'Vũ Điệu Ánh Sáng (EDM Mix)' },
-          { time: 15, text: 'Put your hands up in the air!' },
-          { time: 30, text: '3 2 1 Drop!' },
-        ],
-        playCount: 1540,
-      },
-    ],
-  },
-];
 
 export const LEGACY_DEMO_ARTIST_IDS = new Set<string>([
   'art-xk-01',

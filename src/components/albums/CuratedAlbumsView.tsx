@@ -370,6 +370,8 @@ export const CuratedAlbumsView: React.FC = () => {
                               <img
                                 src={song.coverImage || selectedAlbum.coverImage}
                                 alt={song.title}
+                                loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
                                 onError={(e) => {
                                   if (selectedAlbum.coverImage && e.currentTarget.src !== selectedAlbum.coverImage) {
@@ -598,6 +600,8 @@ export const CuratedAlbumsView: React.FC = () => {
                       <img
                         src={album.coverImage || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80'}
                         alt={album.title}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={(e) => {
                           const fb = 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80';
@@ -629,9 +633,11 @@ export const CuratedAlbumsView: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-white/60 truncate mt-0.5 tabular-nums">
-                        {album.artist} · <span style={{ color: 'var(--color-accent)' }} className="font-semibold">{songCount} bài hát</span>
-                      </p>
+                      <div className="text-xs text-white/60 truncate mt-0.5 tabular-nums flex items-center gap-1">
+                        <ArtistNames artists={album.artist} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/60" />
+                        <span>·</span>
+                        <span style={{ color: 'var(--color-accent)' }} className="font-semibold shrink-0">{songCount} bài hát</span>
+                      </div>
                       {album.description && (
                         <p className="hidden md:block text-[11px] text-white/45 truncate mt-1">
                           {album.description}

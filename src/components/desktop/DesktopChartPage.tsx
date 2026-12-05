@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from '../common/ArtistNames';
-import { formatArtistsString } from '../../utils/artistUtils';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
@@ -223,7 +222,7 @@ export const DesktopChartPage: React.FC = () => {
               return (
                 <span key={s.id} className="flex items-center gap-1.5 font-semibold px-2.5 py-1 rounded-full bg-black/25 border border-white/[0.08]" style={{ color: colors[idx] }}>
                   <span className="w-2 h-2 rounded-full" style={{ backgroundColor: colors[idx] }} />
-                  <span className="font-so">#{idx + 1}</span> {s.title} ({formatArtistsString(s.artists)})
+                  <span className="font-so">#{idx + 1}</span> {s.title} (<ArtistNames artists={s.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="inline" />)
                 </span>
               );
             })}
@@ -370,6 +369,8 @@ export const DesktopChartPage: React.FC = () => {
                       <img
                         src={song.coverImage}
                         alt={song.title}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={(e) => { e.currentTarget.style.display = 'none'; }}
                         className="w-full h-full object-cover"

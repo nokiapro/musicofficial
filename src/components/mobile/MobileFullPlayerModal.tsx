@@ -27,7 +27,6 @@ import { ArtistNames } from '../common/ArtistNames';
 import { MobilePlayerActionSheet } from './MobilePlayerActionSheet';
 import { cleanLyricText } from '../../utils/lyricUtils';
 import { SoundWaveIcon } from '../common/SoundWaveIcon';
-import { formatArtistName, formatArtistsString } from '../../utils/artistUtils';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 
 export const MobileFullPlayerModal: React.FC = () => {
@@ -413,7 +412,12 @@ export const MobileFullPlayerModal: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[var(--text-secondary)] font-medium">Nhạc sĩ</span>
                     <span className="text-[var(--text-primary)] font-bold text-right truncate">
-                      {currentSong.composer ? formatArtistName(currentSong.composer) : formatArtistsString(currentSong.artists) || 'XuanKen'}
+                      <ArtistNames
+                        artists={currentSong.composer || currentSong.artists || 'XuanKen'}
+                        interactive={false}
+                        badgeClassName="w-3 h-3"
+                        linkClassName="text-[var(--text-primary)] font-bold"
+                      />
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">

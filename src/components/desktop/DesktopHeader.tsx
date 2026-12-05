@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ThemeId } from '../../types/music';
-import { formatArtistsString } from '../../utils/artistUtils';
+import { ArtistNames } from '../common/ArtistNames';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
@@ -220,9 +220,10 @@ export const DesktopHeader: React.FC = () => {
                         </div>
                         <div className="truncate">
                           <p className="text-sm font-semibold text-white truncate group-hover:text-[var(--color-accent)] transition-colors">{song.title}</p>
-                          <p className="text-xs text-white/55 truncate">
-                            {formatArtistsString(song.artists)} {song.isAlbumTrack ? `• Album: ${song.album}` : ''}
-                          </p>
+                          <div className="text-xs text-white/55 truncate flex items-center gap-1">
+                            <ArtistNames artists={song.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/55" />
+                            {song.isAlbumTrack && <span className="shrink-0">• Album: {song.album}</span>}
+                          </div>
                         </div>
                       </div>
 

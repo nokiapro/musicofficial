@@ -234,6 +234,7 @@ const MusicContext = createContext<MusicContextType | null>(null);
 const SITE_SETTINGS_CACHE_KEY = 'xuanken_site_settings_cache';
 const SONGS_CACHE_KEY = 'xuanken_public_songs_cache_v1';
 const ALBUMS_CACHE_KEY = 'xuanken_exclusive_albums_cache_v1';
+const ARTIST_BIOS_CACHE_KEY = 'xuanken_artist_bios_cache_v1';
 
 const EMPTY_CHECKIN_STATE: DailyCheckInState = {
   lastCheckInDate: '',
@@ -375,6 +376,25 @@ const writeCachedAlbums = (list: ExclusiveAlbum[]) => {
   } catch (e) {}
 };
 
+const readCachedArtistBios = (): ArtistBio[] => {
+  try {
+    const raw = localStorage.getItem(ARTIST_BIOS_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((b: any) => b && typeof b === 'object' && b.name);
+      }
+    }
+  } catch (e) {}
+  return [];
+};
+
+const writeCachedArtistBios = (list: ArtistBio[]) => {
+  try {
+    localStorage.setItem(ARTIST_BIOS_CACHE_KEY, JSON.stringify(list));
+  } catch (e) {}
+};
+
 export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [songs, setSongs] = useState<Song[]>(() => readCachedSongs());
   const songMastersRef = useRef<Record<string, { mp3Url?: string; wavUrl?: string }>>({});
@@ -488,8 +508,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isClaimingCheckIn, setIsClaimingCheckIn] = useState<boolean>(false);
 
   // Artist Biographies (Tiểu Sử Ca Sĩ)
-  const [artistBios, setArtistBios] = useState<ArtistBio[]>([]);
-  const artistBiosRef = useRef<ArtistBio[]>([]);
+  const [artistBios, setArtistBios] = useState<ArtistBio[]>(() => readCachedArtistBios());
+  const artistBiosRef = useRef<ArtistBio[]>(artistBios);
   const hasLoadedArtistBiosRef = useRef<boolean>(false);
   const suppressedAutoArtistKeysRef = useRef<Set<string>>(new Set());
   const pendingDemoDeletesRef = useRef<Set<string>>(new Set());
@@ -550,6 +570,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updated = [...prev, bio];
       }
       artistBiosRef.current = updated;
+      writeCachedArtistBios(updated);
       return updated;
     });
   };
@@ -569,6 +590,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setArtistBios((prev) => {
       const updated = prev.filter((b) => b.id !== id);
       artistBiosRef.current = updated;
+      writeCachedArtistBios(updated);
       return updated;
     });
     if (selectedArtistName && target && normalizeArtistKey(target.name) === normalizeArtistKey(selectedArtistName)) {
@@ -607,6 +629,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...newlyCreated,
     ];
     artistBiosRef.current = nextList;
+    writeCachedArtistBios(nextList);
     setArtistBios(nextList);
 
     const canPersist = isCurrentUserAdmin();
@@ -665,6 +688,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (demosToRemove.length > 0 || newBios.length > 0) {
       const nextBios = [...keptBios, ...newBios];
       artistBiosRef.current = nextBios;
+      writeCachedArtistBios(nextBios);
       setArtistBios(nextBios);
     }
 
@@ -820,12 +844,17 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [weeklyPlays, setWeeklyPlays] = useState<Record<string, number>>({});
 
-  // Subscribe to weekly plays from Firebase (onValue already emits initial value)
+  // Fetch weekly plays one-shot on startup/week change (optimistic updates handle local increments)
   useEffect(() => {
-    const unsubWeekly = MusicService.subscribeToWeeklyPlays(currentWeekKey, (plays) => {
-      if (plays) setWeeklyPlays(plays);
-    });
-    return () => unsubWeekly();
+    let cancelled = false;
+    MusicService.fetchWeeklyPlays(currentWeekKey)
+      .then((plays) => {
+        if (!cancelled && plays) setWeeklyPlays(plays);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [currentWeekKey]);
 
   // Firebase Auth State Listener & Real-time Device Sync
@@ -1073,8 +1102,11 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Attach global real-time Firebase listeners (single-pass subscriptions without duplicate initial get() calls)
+  // Keep global songs realtime via 1 RTDB listener; fetch slow-changing metadata in parallel one-shot calls + background refresh
   useEffect(() => {
+    let cancelled = false;
+    let lastMetaRefreshAt = Date.now();
+
     const mergeWithAuthorizedMasters = (list: Song[]) => {
       const masters = songMastersRef.current;
       return list.map((s) => {
@@ -1101,10 +1133,6 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     });
 
-    const unsubscribeVouchers = MusicService.subscribeToVouchers((updatedVouchers) => {
-      setVouchers(updatedVouchers || []);
-    });
-
     const applySiteMeta = (merged: SiteSettings) => {
       if (merged.siteName) {
         document.title = merged.siteSlogan
@@ -1126,57 +1154,83 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const initialCached = readCachedSiteSettings();
     applySiteMeta(initialCached);
 
-    const unsubscribeSiteSettings = MusicService.subscribeToSiteSettings((loaded) => {
-      const merged = { ...DEFAULT_SITE_SETTINGS, ...loaded };
-      setSiteSettings(merged);
-      writeCachedSiteSettings(merged);
-      applySiteMeta(merged);
-    });
+    const loadSlowCatalogMetadata = async () => {
+      const [loadedVouchers, loadedSite, loadedAlbums, loadedBios] = await Promise.all([
+        MusicService.fetchVouchers().catch(() => null),
+        MusicService.fetchSiteSettings().catch(() => null),
+        MusicService.fetchExclusiveAlbums().catch(() => null),
+        MusicService.fetchArtistBios().catch(() => null),
+      ]);
+      if (cancelled) return;
+      lastMetaRefreshAt = Date.now();
 
-    const unsubscribeAlbums = MusicService.subscribeToExclusiveAlbums((updatedAlbums) => {
-      const list = updatedAlbums || [];
-      writeCachedAlbums(list);
-      setExclusiveAlbums(list);
-      exclusiveAlbumsRef.current = list;
-      setSelectedAlbum((prev) => {
-        if (!prev) return null;
-        const matched = list.find((a) => a.id === prev.id);
-        return matched || prev;
-      });
-      setCurrentSong((cur) => {
-        if (!cur || !cur.isAlbumTrack) return cur;
-        const alb = list.find((a) => a.id === cur.albumId);
-        if (alb && alb.songs) {
-          const matchedSong = alb.songs.find((s) => s.id === cur.id);
-          if (matchedSong) {
-            return {
-              ...cur,
-              title: matchedSong.title || cur.title,
-              artists: matchedSong.artists || cur.artists,
-              playCount: matchedSong.playCount ?? cur.playCount,
-              plays: `${(matchedSong.playCount || 0).toLocaleString('vi-VN')} lượt nghe`,
-            };
+      if (loadedVouchers) {
+        setVouchers(loadedVouchers);
+      }
+
+      if (loadedSite) {
+        const merged = { ...DEFAULT_SITE_SETTINGS, ...loadedSite };
+        setSiteSettings(merged);
+        writeCachedSiteSettings(merged);
+        applySiteMeta(merged);
+      }
+
+      if (loadedAlbums) {
+        writeCachedAlbums(loadedAlbums);
+        setExclusiveAlbums(loadedAlbums);
+        exclusiveAlbumsRef.current = loadedAlbums;
+        setSelectedAlbum((prev) => {
+          if (!prev) return null;
+          const matched = loadedAlbums.find((a) => a.id === prev.id);
+          return matched || prev;
+        });
+        setCurrentSong((cur) => {
+          if (!cur || !cur.isAlbumTrack) return cur;
+          const alb = loadedAlbums.find((a) => a.id === cur.albumId);
+          if (alb && alb.songs) {
+            const matchedSong = alb.songs.find((s) => s.id === cur.id);
+            if (matchedSong) {
+              return {
+                ...cur,
+                title: matchedSong.title || cur.title,
+                artists: matchedSong.artists || cur.artists,
+                playCount: matchedSong.playCount ?? cur.playCount,
+                plays: `${(matchedSong.playCount || 0).toLocaleString('vi-VN')} lượt nghe`,
+              };
+            }
           }
-        }
-        return cur;
-      });
-    });
+          return cur;
+        });
+      }
 
-    const unsubscribeArtistBios = MusicService.subscribeToArtistBios((updatedBios) => {
-      hasLoadedArtistBiosRef.current = true;
-      const list = updatedBios || [];
-      artistBiosRef.current = list;
-      setArtistBios(list);
-    });
+      if (loadedBios) {
+        hasLoadedArtistBiosRef.current = true;
+        artistBiosRef.current = loadedBios;
+        writeCachedArtistBios(loadedBios);
+        setArtistBios(loadedBios);
+      }
+    };
+
+    loadSlowCatalogMetadata();
+
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastMetaRefreshAt > 180_000) {
+        loadSlowCatalogMetadata();
+        MusicService.fetchWeeklyPlays(currentWeekKey)
+          .then((plays) => {
+            if (!cancelled && plays) setWeeklyPlays(plays);
+          })
+          .catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
 
     return () => {
+      cancelled = true;
       unsubscribeRealtime();
-      unsubscribeVouchers();
-      unsubscribeSiteSettings();
-      unsubscribeAlbums();
-      unsubscribeArtistBios();
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
     };
-  }, []);
+  }, [currentWeekKey]);
   const isSongPurchased = (songId: string): boolean => {
     // Current song is album track -> always full quality and free to play
     if (currentSongRef.current?.id === songId && currentSongRef.current?.isAlbumTrack) {
@@ -3063,6 +3117,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     const updated = [newAlbum, ...exclusiveAlbums];
     setExclusiveAlbums(updated);
+    writeCachedAlbums(updated);
     await MusicService.saveExclusiveAlbums(updated);
     return newAlbum;
   };
@@ -3079,6 +3134,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return a;
     });
     setExclusiveAlbums(updated);
+    writeCachedAlbums(updated);
     if (selectedAlbum?.id === id) {
       setSelectedAlbum((prev) => (prev ? {
         ...prev,
@@ -3092,6 +3148,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const deleteExclusiveAlbum = async (id: string) => {
     const updated = exclusiveAlbums.filter((a) => a.id !== id);
     setExclusiveAlbums(updated);
+    writeCachedAlbums(updated);
     if (selectedAlbum?.id === id) {
       setSelectedAlbum(null);
     }
@@ -3291,6 +3348,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (res.success) {
       const refreshed = await MusicService.fetchExclusiveAlbums();
       setExclusiveAlbums(refreshed);
+      writeCachedAlbums(refreshed);
     }
     return res;
   };
@@ -3359,11 +3417,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  // Permanently migrate legacy GitHub logo URLs stored in Firebase once per admin session
+  // Permanently migrate legacy GitHub logo URLs stored in Firebase once per admin session (deferred so login/render never stalls)
   useEffect(() => {
     if (isAdmin && !hasMigratedLegacyLogosRef.current) {
       hasMigratedLegacyLogosRef.current = true;
-      MusicService.migrateLegacyLogoUrlsInFirebase().catch(() => {});
+      const timerId = window.setTimeout(() => {
+        MusicService.migrateLegacyLogoUrlsInFirebase().catch(() => {});
+      }, 4000);
+      return () => window.clearTimeout(timerId);
     }
   }, [isAdmin]);
 

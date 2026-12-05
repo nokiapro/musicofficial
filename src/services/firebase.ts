@@ -1,7 +1,7 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, doc, setDoc } from 'firebase/firestore';
 import { getDatabase, ref, set } from 'firebase/database';
 import { getAuth } from 'firebase/auth';
+import type { Firestore } from 'firebase/firestore';
 
 export const firebaseConfig = {
   apiKey: "AIzaSyCELRyno2Oa7j-ZaPL9A-kRLnsqGv9bqbc",
@@ -13,11 +13,22 @@ export const firebaseConfig = {
   appId: "1:148356016124:web:16f827c0c7fc1261e3f479"
 };
 
-// Initialize Firebase safely
+// Initialize Firebase safely (RTDB + Auth only at startup; Firestore is code-split and loaded lazily when needed)
 export const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-export const db = getFirestore(app);
 export const rtdb = getDatabase(app);
 export const auth = getAuth(app);
+
+let lazyFirestorePromise: Promise<typeof import('firebase/firestore') & { db: Firestore }> | null = null;
+
+export async function getLazyFirestore() {
+  if (!lazyFirestorePromise) {
+    lazyFirestorePromise = import('firebase/firestore').then((mod) => ({
+      ...mod,
+      db: mod.getFirestore(app),
+    }));
+  }
+  return lazyFirestorePromise;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -103,6 +114,7 @@ export async function testFirebaseConnection(): Promise<{
 
   // 2. Check Firestore read & write
   try {
+    const { db, doc, setDoc } = await getLazyFirestore();
     const testDoc = doc(db, 'system', 'connection_test');
     await setDoc(testDoc, { ping: true, timestamp: Date.now() }, { merge: true });
     firestoreOk = true;

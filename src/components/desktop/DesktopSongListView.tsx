@@ -388,6 +388,8 @@ export const DesktopSongListView: React.FC = () => {
                               <img
                                 src={song.coverImage}
                                 alt={song.title}
+                                loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
                                 onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                 className="w-full h-full object-cover"

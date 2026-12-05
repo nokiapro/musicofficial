@@ -5,6 +5,7 @@ import { DesktopHeader } from './DesktopHeader';
 import { DesktopPlayerBar } from './DesktopPlayerBar';
 import { DesktopQueueDrawer } from './DesktopQueueDrawer';
 import { DesktopSongListView } from './DesktopSongListView';
+import { LazyModalSlot } from '../common/LazyModalSlot';
 
 const DesktopChartPage = lazy(() =>
   import('./DesktopChartPage').then((m) => ({ default: m.DesktopChartPage }))
@@ -101,12 +102,14 @@ export const DesktopAppLayout: React.FC = () => {
       {/* Fixed Bottom Player Bar */}
       <DesktopPlayerBar />
 
-      {/* Desktop Profile Modal */}
+      {/* Desktop Profile Modal (only loads when opened) */}
       <Suspense fallback={null}>
-        <DesktopProfileModal
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-        />
+        <LazyModalSlot when={isProfileModalOpen}>
+          <DesktopProfileModal
+            isOpen={isProfileModalOpen}
+            onClose={() => setIsProfileModalOpen(false)}
+          />
+        </LazyModalSlot>
       </Suspense>
     </div>
   );

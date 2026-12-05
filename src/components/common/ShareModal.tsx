@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Copy, Check, Share2, Facebook, Send, Link as LinkIcon } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { formatArtistsString } from '../../utils/artistUtils';
+import { ArtistNames } from './ArtistNames';
 import { useAnimatedData } from '../../hooks/useAnimatedPresence';
 
 export const ShareModal: React.FC = () => {
@@ -117,7 +118,9 @@ export const ShareModal: React.FC = () => {
           </div>
           <div className="flex-1 min-w-0">
             <h3 className="text-sm font-bold truncate text-white">{activeSong.title}</h3>
-            <p className="text-xs text-white/60 truncate">{formatArtistsString(activeSong.artists)}</p>
+            <div className="text-xs text-white/60 truncate">
+              <ArtistNames artists={activeSong.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/60" />
+            </div>
             <span className="text-[10px] text-purple-400 font-semibold">{activeSong.audioFormat} • XuanKen Music</span>
           </div>
         </div>

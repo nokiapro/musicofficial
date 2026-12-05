@@ -917,7 +917,23 @@ Body:    { "voucherCode": "XUANKEN50" } // Tùy chọn`}
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">4. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
+              <p className="text-white/70 font-bold">4. Đồng bộ dấu tích xanh Ca sĩ đã xác minh cho App Android:</p>
+              <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
+{`// Mỗi bài hát & album trả về từ /home, /songs, /albums, /charts, /search đều có sẵn:
+{
+  "artistVerified": true,              // true nếu có ít nhất 1 ca sĩ đã xác minh
+  "verifiedArtists": ["XuanKen"],      // Danh sách tên ca sĩ có tích xanh trong bài
+  "artistDetails": [
+    { "id": "artist-xuanken-...", "name": "XuanKen", "isVerified": true, "avatarUrl": "..." }
+  ]
+}
+// Ngoài ra /home và /artists trả về mảng "verifiedArtistNames": ["XuanKen", ...]
+// và lọc riêng ca sĩ xác minh qua: GET ${originUrl}/api/v1/artists?verified=true`}
+              </pre>
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-white/70 font-bold">5. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
               <ul className="space-y-1 text-[11px] text-white/65 font-mono bg-black/30 p-3 rounded-xl border border-white/10 max-h-56 overflow-y-auto">
                 <li>• GET  /api/v1/home?page=1&amp;limit=10 &amp; /api/v1/search?q=...&amp;page=1&amp;limit=10</li>
                 <li>• POST /api/v1/auth/login | /auth/refresh</li>
@@ -930,7 +946,7 @@ Body:    { "voucherCode": "XUANKEN50" } // Tùy chọn`}
                 <li>• POST /api/v1/songs/:id/purchase &amp; GET|POST /api/v1/purchases?page=1&amp;limit=10</li>
                 <li>• GET  /api/v1/vouchers &amp; /vouchers/validate?code=...&amp;songId=...</li>
                 <li>• GET|POST /api/v1/playlists?page=1&amp;limit=10 &amp; GET|PATCH|DELETE /api/v1/playlists/:id?page=1&amp;limit=10</li>
-                <li>• GET  /api/v1/albums?page=1&amp;limit=10 | /albums/:id?page=1&amp;limit=10 | /artists | /artists/:id | /charts | /site</li>
+                <li>• GET  /api/v1/albums?page=1&amp;limit=10 | /albums/:id?page=1&amp;limit=10 | /artists?verified=true | /artists/:id | /charts | /site</li>
               </ul>
             </div>
           </div>
