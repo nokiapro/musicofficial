@@ -18,6 +18,7 @@ import { ArtistNames } from '../common/ArtistNames';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
+import { ArtistNotificationBell } from '../common/ArtistNotificationBell';
 
 export const DesktopHeader: React.FC = () => {
   const {
@@ -323,6 +324,9 @@ export const DesktopHeader: React.FC = () => {
             <span>Đăng Nhập</span>
           </button>
         )}
+
+        {/* New Song Notification Bell */}
+        <ArtistNotificationBell />
 
         {/* Setting Button & Popover at the far right after Login */}
         <div className="relative" ref={settingsRef}>

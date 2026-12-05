@@ -3,6 +3,7 @@ import { Search, X, Settings, Palette, Waves, Clock, Disc3, ListMusic, Mic2, Cal
 import { useMusic } from '../../context/MusicContext';
 import { ThemeId } from '../../types/music';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
+import { ArtistNotificationBell } from '../common/ArtistNotificationBell';
 
 export const MobileTopBar: React.FC = () => {
   const {
@@ -133,6 +134,9 @@ export const MobileTopBar: React.FC = () => {
             <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-rose-500 rounded-full border border-black animate-pulse" />
           )}
         </button>
+
+        {/* New Song Notification Bell */}
+        <ArtistNotificationBell compact />
 
         {/* Setting Button & Popover (Contains Theme, Crossfade, Sleep Timer like PC) */}
         <div className="relative shrink-0" ref={settingsRef}>

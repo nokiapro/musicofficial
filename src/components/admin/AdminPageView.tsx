@@ -46,6 +46,7 @@ import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPre
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
 import { ArtistNames } from '../common/ArtistNames';
+import { ARTIST_DEFAULT_COVER_URL, normalizeArtistKey, parseArtistNames } from '../../utils/artistUtils';
 
 export const AdminPageView: React.FC = () => {
   const {
@@ -72,6 +73,7 @@ export const AdminPageView: React.FC = () => {
     theme,
     exclusiveAlbums,
     adminArtistJumpTarget,
+    artistBios,
   } = useMusic();
 
   const [activeAdminTab, setActiveAdminTab] = useState<'songs' | 'albums' | 'artists' | 'members' | 'rules' | 'vouchers' | 'settings' | 'api'>('songs');
@@ -617,6 +619,23 @@ export const AdminPageView: React.FC = () => {
           saveResult = await editSong(updated);
         }
       } else {
+        const trimmedCover = coverImage.trim();
+        const isDefaultLogo =
+          !trimmedCover ||
+          trimmedCover === ARTIST_DEFAULT_COVER_URL ||
+          trimmedCover === 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/logoofficial.png';
+        const primaryArtist = parseArtistNames(artists.trim() || 'XuanKen')[0];
+        const matchedArtistBio = primaryArtist
+          ? artistBios.find((b) => normalizeArtistKey(b.name) === normalizeArtistKey(primaryArtist))
+          : undefined;
+        const resolvedCover =
+          isDefaultLogo &&
+          matchedArtistBio?.avatarUrl &&
+          matchedArtistBio.avatarUrl.trim() &&
+          matchedArtistBio.avatarUrl.trim() !== ARTIST_DEFAULT_COVER_URL
+            ? matchedArtistBio.avatarUrl.trim()
+            : trimmedCover || ARTIST_DEFAULT_COVER_URL;
+
         const newSong: Song = {
           id: `song-${Date.now()}`,
           stt: songs.length + 1,
@@ -627,7 +646,7 @@ export const AdminPageView: React.FC = () => {
           genre: genre.trim() || 'Việt Nam, V-Pop',
           releaseDate: releaseDate.trim() || new Date().getFullYear().toString(),
           provider: provider.trim() || 'XuanKen Official',
-          coverImage: coverImage.trim() || 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
+          coverImage: resolvedCover,
           audioFormat,
           price: parseInt(price, 10) || 0,
           playCount: numPlayCount,

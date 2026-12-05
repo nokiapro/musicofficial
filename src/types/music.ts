@@ -46,6 +46,7 @@ export interface AppUser {
   purchasedSongIds: string[];
   likedSongIds?: string[]; // Danh sách ID bài hát đã tim đồng bộ đa thiết bị
   likedAlbumIds?: string[]; // Danh sách ID album đã tim đồng bộ đa thiết bị
+  followedArtists?: string[]; // Danh sách ca sĩ đang theo dõi
   blockedSongIds?: string[]; // Danh sách bài hát bị chặn
   usedVoucherCodes?: string[]; // Danh sách mã voucher đã dùng
   theme?: ThemeId;
@@ -55,6 +56,20 @@ export interface AppUser {
   createdAt: string;
   lastCheckInDate?: string;
   checkInStreak?: number;
+}
+
+export interface ArtistNewSongNotification {
+  id: string;
+  artistKey: string;
+  artistName: string;
+  songId: string;
+  songTitle: string;
+  coverImage?: string;
+  isAlbumTrack?: boolean;
+  albumId?: string;
+  albumTitle?: string;
+  createdAt: string;
+  read: boolean;
 }
 
 export type ThemeId =

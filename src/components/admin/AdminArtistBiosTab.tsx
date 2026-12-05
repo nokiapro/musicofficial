@@ -45,6 +45,8 @@ export const AdminArtistBiosTab: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [originalArtistName, setOriginalArtistName] = useState('');
+  const [syncCoverToSongs, setSyncCoverToSongs] = useState(true);
 
   // Form state
   const [name, setName] = useState('');
@@ -120,6 +122,8 @@ export const AdminArtistBiosTab: React.FC = () => {
 
   const handleOpenAdd = () => {
     setEditingId(null);
+    setOriginalArtistName('');
+    setSyncCoverToSongs(true);
     setName('');
     setRealName('');
     setAvatarUrl(ARTIST_DEFAULT_COVER_URL);
@@ -140,6 +144,8 @@ export const AdminArtistBiosTab: React.FC = () => {
 
   const handleOpenEdit = (artist: ArtistBio) => {
     setEditingId(artist.id);
+    setOriginalArtistName(artist.name);
+    setSyncCoverToSongs(true);
     setName(artist.name);
     setRealName(artist.realName || '');
     setAvatarUrl(artist.avatarUrl || ARTIST_DEFAULT_COVER_URL);
@@ -208,8 +214,17 @@ export const AdminArtistBiosTab: React.FC = () => {
     };
 
     try {
-      await upsertArtistBio(newBio);
-      setStatusMsg({ text: `Đã lưu tiểu sử ca sĩ "${formatArtistName(newBio.name)}" thành công!` });
+      const syncRes = await upsertArtistBio(newBio, {
+        syncSongCovers: syncCoverToSongs,
+        previousArtistName: originalArtistName || undefined,
+      });
+      const totalUpdated = (syncRes?.updatedSongCount || 0) + (syncRes?.updatedAlbumTrackCount || 0);
+      setStatusMsg({
+        text:
+          totalUpdated > 0
+            ? `Đã lưu tiểu sử "${formatArtistName(newBio.name)}" và đổi ảnh cover cho ${totalUpdated} bài hát của ca sĩ!`
+            : `Đã lưu tiểu sử ca sĩ "${formatArtistName(newBio.name)}" thành công!`,
+      });
       setIsModalOpen(false);
     } catch (err: any) {
       setStatusMsg({ text: `Lỗi khi lưu: ${err?.message || 'Không xác định'}`, error: true });
@@ -581,6 +596,24 @@ export const AdminArtistBiosTab: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {/* Sync Avatar to all Songs of this Artist */}
+              <label className="flex items-center gap-3 p-3 rounded-2xl bg-purple-500/10 border border-purple-500/25 cursor-pointer hover:bg-purple-500/15 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={syncCoverToSongs}
+                  onChange={(e) => setSyncCoverToSongs(e.target.checked)}
+                  className="w-4 h-4 rounded text-purple-500 bg-black/40 border-white/20 focus:ring-purple-400 focus:ring-offset-0 cursor-pointer"
+                />
+                <div className="flex-1">
+                  <div className="text-white font-bold text-xs">
+                    Đồng bộ ảnh đại diện này làm ảnh cover cho tất cả bài hát của ca sĩ ({getSongCountForArtist(name.trim() || originalArtistName)} bài)
+                  </div>
+                  <p className="text-[10px] text-white/55 mt-0.5">
+                    Khi đổi ảnh đại diện ca sĩ và lưu, toàn bộ bài hát thuộc ca sĩ này sẽ tự động cập nhật ảnh cover theo.
+                  </p>
+                </div>
+              </label>
 
               {/* Row 3: BirthDate, Hometown, DebutYear, Genres */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

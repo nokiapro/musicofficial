@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { useMusic } from '../../context/MusicContext';
 import { DesktopSidebar } from './DesktopSidebar';
 import { DesktopHeader } from './DesktopHeader';
@@ -6,6 +6,7 @@ import { DesktopPlayerBar } from './DesktopPlayerBar';
 import { DesktopQueueDrawer } from './DesktopQueueDrawer';
 import { DesktopSongListView } from './DesktopSongListView';
 import { LazyModalSlot } from '../common/LazyModalSlot';
+import { ScrollToTopButton } from '../common/ScrollToTopButton';
 
 const DesktopChartPage = lazy(() =>
   import('./DesktopChartPage').then((m) => ({ default: m.DesktopChartPage }))
@@ -39,7 +40,16 @@ const TabFallback: React.FC = () => (
 );
 
 export const DesktopAppLayout: React.FC = () => {
-  const { activeDesktopTab, isProfileModalOpen, setIsProfileModalOpen } = useMusic();
+  const { activeDesktopTab, selectedArtistName, isProfileModalOpen, setIsProfileModalOpen } = useMusic();
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (activeDesktopTab === 'artists' || selectedArtistName) {
+      if (mainRef.current) {
+        mainRef.current.scrollTop = 0;
+      }
+    }
+  }, [activeDesktopTab, selectedArtistName]);
 
   const renderContent = () => {
     switch (activeDesktopTab) {
@@ -88,11 +98,16 @@ export const DesktopAppLayout: React.FC = () => {
         {/* Center Main Work Area */}
         <div className="flex-1 flex flex-col overflow-hidden relative">
           <DesktopHeader />
-          <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 ambient-page-glow">
+          <main ref={mainRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 ambient-page-glow">
             <div className="w-full max-w-full mx-auto">
               <Suspense fallback={<TabFallback />}>{renderContent()}</Suspense>
             </div>
           </main>
+          <ScrollToTopButton
+            scrollContainerRef={mainRef}
+            resetKey={`${activeDesktopTab}-${selectedArtistName || ''}`}
+            className="absolute bottom-5 right-6"
+          />
         </div>
 
         {/* Right Queue Drawer */}

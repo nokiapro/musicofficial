@@ -1,6 +1,6 @@
 import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo } from 'firebase/database';
 import { rtdb, auth, getLazyFirestore } from './firebase';
-import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
+import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification } from '../types/music';
 
 // Recursively strips all undefined properties from objects/arrays so Firebase never throws "value argument contains undefined"
 export function cleanForFirebase<T = any>(obj: any): T {
@@ -746,6 +746,59 @@ export const MusicService = {
     return true;
   },
 
+  // Update only coverImage for multiple songs safely (never overwrites protected song_masters)
+  async updateSongsCoverImage(
+    songIds: string[],
+    coverImage: string
+  ): Promise<{ success: boolean; rtdb: boolean; firestore: boolean; error?: string }> {
+    const uniqueIds = Array.from(new Set((songIds || []).filter((id) => typeof id === 'string' && id.trim())));
+    let resolvedCover = normalizeLegacyLogoUrl(coverImage) || (coverImage || '').trim();
+    if (uniqueIds.length === 0 || !resolvedCover) {
+      return { success: true, rtdb: true, firestore: true };
+    }
+
+    if (resolvedCover.startsWith('data:image/') && resolvedCover.length > 150000) {
+      resolvedCover = await compressImageDataUrl(resolvedCover, 512, 0.85);
+    }
+
+    let rtdbSuccess = false;
+    let firestoreSuccess = false;
+    let rtdbError = '';
+    let fsError = '';
+
+    try {
+      const rtdbPatch: Record<string, any> = {};
+      uniqueIds.forEach((id) => {
+        rtdbPatch[`songs/${id}/coverImage`] = resolvedCover;
+      });
+      await update(ref(rtdb), rtdbPatch);
+      rtdbSuccess = true;
+    } catch (err: any) {
+      rtdbError = err?.message || String(err);
+      console.warn('Firebase RTDB bulk coverImage update warning:', err);
+    }
+
+    try {
+      const { db, doc, setDoc } = await getLazyFirestore();
+      const safeCoverPayload = sanitizeForFirestore({ coverImage: resolvedCover });
+      const results = await Promise.allSettled(
+        uniqueIds.map((id) => setDoc(doc(db, 'songs', id), safeCoverPayload, { merge: true }))
+      );
+      firestoreSuccess = results.some((r) => r.status === 'fulfilled');
+    } catch (err: any) {
+      fsError = err?.message || String(err);
+      console.warn('Firestore bulk coverImage update warning:', err);
+    }
+
+    const overallSuccess = rtdbSuccess || firestoreSuccess;
+    return {
+      success: overallSuccess,
+      rtdb: rtdbSuccess,
+      firestore: firestoreSuccess,
+      error: overallSuccess ? undefined : (rtdbError || fsError || 'PERMISSION_DENIED'),
+    };
+  },
+
   // Delete song from RTDB and Firestore
   async deleteSong(songId: string): Promise<boolean> {
     try {
@@ -938,6 +991,80 @@ export const MusicService = {
       membersRes.value.val().forEach((id: any) => typeof id === 'string' && allIds.add(id));
     }
     return Array.from(allIds);
+  },
+
+  async fetchFollowedArtists(uid: string): Promise<string[]> {
+    if (!uid) return [];
+    const allKeys = new Set<string>();
+    const [usersRes, membersRes] = await Promise.allSettled([
+      get(ref(rtdb, `users/${uid}/followed_artists`)),
+      get(ref(rtdb, `members/${uid}/followedArtists`)),
+    ]);
+    if (usersRes.status === 'fulfilled' && usersRes.value.exists()) {
+      const val = usersRes.value.val();
+      const list = Array.isArray(val) ? val : Array.isArray(val?.followedArtists) ? val.followedArtists : [];
+      list.forEach((k: any) => typeof k === 'string' && k.trim() && allKeys.add(k.trim().toLowerCase()));
+    }
+    if (membersRes.status === 'fulfilled' && membersRes.value.exists() && Array.isArray(membersRes.value.val())) {
+      membersRes.value.val().forEach((k: any) => typeof k === 'string' && k.trim() && allKeys.add(k.trim().toLowerCase()));
+    }
+    return Array.from(allKeys);
+  },
+
+  async saveFollowedArtists(uid: string, followedArtists: string[]): Promise<void> {
+    if (!uid) return;
+    const cleanList = Array.from(
+      new Set((followedArtists || []).map((k) => (k || '').trim().toLowerCase()).filter(Boolean))
+    );
+    try {
+      await set(ref(rtdb, `users/${uid}/followed_artists`), {
+        followedArtists: cleanList,
+        updatedAt: Date.now(),
+      });
+    } catch {}
+    try {
+      await update(ref(rtdb, `members/${uid}`), { followedArtists: cleanList });
+    } catch {}
+    try {
+      const { db, doc, setDoc } = await getLazyFirestore();
+      await setDoc(doc(db, 'members', uid), { followedArtists: cleanList }, { merge: true });
+    } catch {}
+  },
+
+  async fetchArtistNotifications(uid: string): Promise<{
+    notifications: ArtistNewSongNotification[];
+    seenSongIdsByArtist: Record<string, string[]>;
+  } | null> {
+    if (!uid) return null;
+    try {
+      const snap = await get(ref(rtdb, `users/${uid}/artist_notifications`));
+      if (snap.exists() && snap.val()) {
+        const val = snap.val();
+        const notifications = Array.isArray(val.notifications) ? val.notifications.filter(Boolean) : [];
+        const seenSongIdsByArtist =
+          val.seenSongIdsByArtist && typeof val.seenSongIdsByArtist === 'object'
+            ? val.seenSongIdsByArtist
+            : {};
+        return { notifications, seenSongIdsByArtist };
+      }
+    } catch {}
+    return null;
+  },
+
+  async saveArtistNotifications(
+    uid: string,
+    notifications: ArtistNewSongNotification[],
+    seenSongIdsByArtist: Record<string, string[]>
+  ): Promise<void> {
+    if (!uid) return;
+    const payload = cleanForFirebase({
+      notifications: (notifications || []).slice(0, 50),
+      seenSongIdsByArtist: seenSongIdsByArtist || {},
+      updatedAt: Date.now(),
+    });
+    try {
+      await set(ref(rtdb, `users/${uid}/artist_notifications`), payload);
+    } catch {}
   },
 
   async fetchDailyCheckIn(uid: string): Promise<DailyCheckInState | null> {

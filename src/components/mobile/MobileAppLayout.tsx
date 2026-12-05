@@ -1,4 +1,4 @@
-import React, { useState, useRef, Suspense, lazy } from 'react';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import {
   Monitor,
   Smartphone,
@@ -29,6 +29,7 @@ import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
 import { LazyModalSlot } from '../common/LazyModalSlot';
+import { ScrollToTopButton } from '../common/ScrollToTopButton';
 
 const MobileProfileView = lazy(() =>
   import('./MobileProfileView').then((m) => ({ default: m.MobileProfileView }))
@@ -96,7 +97,17 @@ export const MobileAppLayout: React.FC = () => {
     playAlbumTrack,
     playCustomPool,
     isMobileFullPlayerOpen,
+    selectedArtistName,
   } = useMusic();
+  const mobileMainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (activeMobileTab === 'artists' || selectedArtistName) {
+      if (mobileMainRef.current) {
+        mobileMainRef.current.scrollTop = 0;
+      }
+    }
+  }, [activeMobileTab, selectedArtistName]);
 
   const [librarySubTab, setLibrarySubTab] = useState<'liked' | 'playlists' | 'purchased'>('liked');
   const [newPlaylistName, setNewPlaylistName] = useState('');
@@ -1233,9 +1244,22 @@ export const MobileAppLayout: React.FC = () => {
         <MobileTopBar />
 
         {/* Main Content Area */}
-        <main className="flex-1 min-h-0 flex flex-col ambient-page-glow overflow-y-auto no-scrollbar">
+        <main ref={mobileMainRef} className="flex-1 min-h-0 flex flex-col ambient-page-glow overflow-y-auto no-scrollbar">
           <Suspense fallback={<MobileTabFallback />}>{renderTabContent()}</Suspense>
         </main>
+
+        {/* Scroll-to-Top Floating Button */}
+        <ScrollToTopButton
+          scrollContainerRef={mobileMainRef}
+          resetKey={`${activeMobileTab}-${librarySubTab}-${selectedArtistName || ''}-${selectedPlaylist?.id || ''}`}
+          compact
+          className="absolute right-3.5"
+          style={{
+            bottom: currentSong
+              ? 'calc(8.25rem + env(safe-area-inset-bottom, 0px))'
+              : 'calc(4.5rem + env(safe-area-inset-bottom, 0px))',
+          }}
+        />
 
         {/* Mini Player */}
         <MobileMiniPlayer />

@@ -1,11 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord } from '../types/music';
+import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification } from '../types/music';
 import { auth } from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
 import { MusicService, mergeDailyCheckInStates, normalizeLegacyLogoUrl, LEGACY_DEMO_ARTIST_IDS, isUntouchedLegacyDemoArtistBio } from '../services/musicService';
 import { calculateDailyCheckInReward, CheckInRewardBreakdown, getVietnamDateParts, getYesterdayVietnamKey } from '../utils/vietnamHolidays';
-import { buildAutoArtistBio, extractCatalogArtists, normalizeArtistKey, parseArtistNames } from '../utils/artistUtils';
+import { buildAutoArtistBio, extractCatalogArtists, formatArtistName, normalizeArtistKey, parseArtistNames, songHasArtist } from '../utils/artistUtils';
 
 // Danh sách Super Admin toàn quyền vĩnh viễn
 // Bạn có thể thêm bất kỳ email nào vào mảng này để có toàn quyền như Admin chính!
@@ -211,12 +211,29 @@ interface MusicContextType {
   selectedArtistName: string | null;
   setSelectedArtistName: (name: string | null) => void;
   navigateToArtist: (artistName: string) => void;
-  upsertArtistBio: (bio: ArtistBio) => Promise<void>;
+  upsertArtistBio: (
+    bio: ArtistBio,
+    options?: { syncSongCovers?: boolean; previousArtistName?: string }
+  ) => Promise<{ updatedSongCount: number; updatedAlbumTrackCount: number }>;
   deleteArtistBio: (id: string) => Promise<void>;
   syncArtistsFromCatalog: (force?: boolean) => Promise<{ created: number; removedDemos: number }>;
   adminArtistJumpTarget: ArtistBio | null;
   openArtistEditInAdmin: (artist: ArtistBio) => void;
   clearAdminArtistJumpTarget: () => void;
+
+  // Artist Follow & New Song Notifications
+  followedArtists: string[];
+  isFollowingArtist: (artistName?: string | null) => boolean;
+  toggleFollowArtist: (artistName: string) => void;
+  artistNotifications: ArtistNewSongNotification[];
+  unreadNotificationCount: number;
+  activeNewSongToast: ArtistNewSongNotification | null;
+  dismissNewSongToast: () => void;
+  markNotificationRead: (notificationId: string) => void;
+  markAllNotificationsRead: () => void;
+  markArtistNotificationsRead: (artistName: string) => void;
+  clearArtistNotifications: () => void;
+  playNotificationSong: (notification: ArtistNewSongNotification) => void;
 
   // Daily Check-In (Điểm danh hằng ngày + thưởng ngày lễ)
   dailyCheckInState: DailyCheckInState;
@@ -235,6 +252,66 @@ const SITE_SETTINGS_CACHE_KEY = 'xuanken_site_settings_cache';
 const SONGS_CACHE_KEY = 'xuanken_public_songs_cache_v1';
 const ALBUMS_CACHE_KEY = 'xuanken_exclusive_albums_cache_v1';
 const ARTIST_BIOS_CACHE_KEY = 'xuanken_artist_bios_cache_v1';
+const FOLLOWED_ARTISTS_CACHE_PREFIX = 'xuanken_followed_artists_v1_';
+const ARTIST_NOTIFS_CACHE_PREFIX = 'xuanken_artist_notifs_v1_';
+
+const readCachedFollowedArtists = (uid?: string | null): string[] => {
+  try {
+    const raw = localStorage.getItem(`${FOLLOWED_ARTISTS_CACHE_PREFIX}${uid || 'guest'}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return Array.from(
+          new Set(parsed.map((x) => normalizeArtistKey(String(x || ''))).filter(Boolean))
+        );
+      }
+    }
+  } catch {}
+  return [];
+};
+
+const writeCachedFollowedArtists = (uid: string | null | undefined, list: string[]) => {
+  try {
+    localStorage.setItem(`${FOLLOWED_ARTISTS_CACHE_PREFIX}${uid || 'guest'}`, JSON.stringify(list));
+  } catch {}
+};
+
+const readCachedArtistNotifs = (
+  uid?: string | null
+): { notifications: ArtistNewSongNotification[]; seenSongIdsByArtist: Record<string, string[]> } => {
+  try {
+    const raw = localStorage.getItem(`${ARTIST_NOTIFS_CACHE_PREFIX}${uid || 'guest'}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          seenSongIdsByArtist:
+            parsed.seenSongIdsByArtist && typeof parsed.seenSongIdsByArtist === 'object'
+              ? parsed.seenSongIdsByArtist
+              : {},
+        };
+      }
+    }
+  } catch {}
+  return { notifications: [], seenSongIdsByArtist: {} };
+};
+
+const writeCachedArtistNotifs = (
+  uid: string | null | undefined,
+  notifications: ArtistNewSongNotification[],
+  seenSongIdsByArtist: Record<string, string[]>
+) => {
+  try {
+    localStorage.setItem(
+      `${ARTIST_NOTIFS_CACHE_PREFIX}${uid || 'guest'}`,
+      JSON.stringify({
+        notifications: (notifications || []).slice(0, 50),
+        seenSongIdsByArtist: seenSongIdsByArtist || {},
+      })
+    );
+  } catch {}
+};
 
 const EMPTY_CHECKIN_STATE: DailyCheckInState = {
   lastCheckInDate: '',
@@ -410,6 +487,18 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [history, setHistory] = useState<Song[]>([]);
   const [likedSongIds, setLikedSongIds] = useState<string[]>([]);
   const [likedAlbumIds, setLikedAlbumIds] = useState<string[]>([]);
+  const [followedArtists, setFollowedArtists] = useState<string[]>(() => readCachedFollowedArtists(undefined));
+  const followedArtistsRef = useRef<string[]>(followedArtists);
+  const [artistNotifications, setArtistNotifications] = useState<ArtistNewSongNotification[]>(
+    () => readCachedArtistNotifs(undefined).notifications
+  );
+  const artistNotificationsRef = useRef<ArtistNewSongNotification[]>(artistNotifications);
+  const seenArtistSongIdsRef = useRef<Record<string, string[]>>(
+    readCachedArtistNotifs(undefined).seenSongIdsByArtist
+  );
+  const [activeNewSongToast, setActiveNewSongToast] = useState<ArtistNewSongNotification | null>(null);
+  const newSongToastTimerRef = useRef<number | null>(null);
+  const hasLoadedCatalogSongsRef = useRef<boolean>(false);
   const [purchasedSongIds, setPurchasedSongIds] = useState<string[]>([]);
   const [blockedSongIds, setBlockedSongIds] = useState<string[]>([]);
   const [userBalance, setUserBalance] = useState<number>(0);
@@ -547,32 +636,156 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         (auth.currentUser?.email && isSuperAdminEmail(auth.currentUser.email))
     );
 
-  const upsertArtistBio = async (bio: ArtistBio) => {
+  const upsertArtistBio = async (
+    bio: ArtistBio,
+    options?: { syncSongCovers?: boolean; previousArtistName?: string }
+  ): Promise<{ updatedSongCount: number; updatedAlbumTrackCount: number }> => {
     const key = normalizeArtistKey(bio.name);
+    const prevKey = options?.previousArtistName ? normalizeArtistKey(options.previousArtistName) : '';
+    const prevBio = artistBiosRef.current.find(
+      (b) =>
+        b.id === bio.id ||
+        (key && normalizeArtistKey(b.name) === key) ||
+        (prevKey && normalizeArtistKey(b.name) === prevKey)
+    );
+
     if (key) {
       suppressedAutoArtistKeysRef.current.delete(key);
     }
     pendingAutoUpsertsRef.current.delete(bio.id);
 
-    const res = await MusicService.upsertArtistBio(bio);
+    const nextCover = normalizeLegacyLogoUrl(bio.avatarUrl) || (bio.avatarUrl || '').trim();
+    const normalizedBio: ArtistBio = nextCover ? { ...bio, avatarUrl: nextCover } : bio;
+
+    const res = await MusicService.upsertArtistBio(normalizedBio);
     if (!res.success && res.error) {
       throw new Error(res.error);
     }
+
     setArtistBios((prev) => {
       const idx = prev.findIndex(
-        (b) => b.id === bio.id || normalizeArtistKey(b.name) === key
+        (b) => b.id === normalizedBio.id || normalizeArtistKey(b.name) === key
       );
       let updated: ArtistBio[];
       if (idx >= 0) {
         updated = [...prev];
-        updated[idx] = bio;
+        updated[idx] = normalizedBio;
       } else {
-        updated = [...prev, bio];
+        updated = [...prev, normalizedBio];
       }
       artistBiosRef.current = updated;
       writeCachedArtistBios(updated);
       return updated;
     });
+
+    const prevAvatar = normalizeLegacyLogoUrl(prevBio?.avatarUrl) || (prevBio?.avatarUrl || '').trim();
+    const avatarChanged = Boolean(nextCover) && (!prevBio || prevAvatar !== nextCover);
+    const shouldSyncCovers =
+      Boolean(nextCover) &&
+      (options?.syncSongCovers !== undefined ? options.syncSongCovers : avatarChanged);
+
+    let updatedSongCount = 0;
+    let updatedAlbumTrackCount = 0;
+
+    if (shouldSyncCovers) {
+      const targetNames = Array.from(
+        new Set(
+          [normalizedBio.name, options?.previousArtistName, prevBio?.name]
+            .map((n) => (n || '').trim())
+            .filter(Boolean)
+        )
+      );
+      const matchesArtist = (artistsStr?: string) =>
+        targetNames.some((targetName) => songHasArtist(artistsStr, targetName));
+
+      // 1. Update all matching songs in the main catalog
+      const currentSongs = songsRef.current;
+      const changedSongIds: string[] = [];
+      const updatedSongs = currentSongs.map((s) => {
+        if (matchesArtist(s.artists) && (s.coverImage || '').trim() !== nextCover) {
+          changedSongIds.push(s.id);
+          return { ...s, coverImage: nextCover };
+        }
+        return s;
+      });
+      updatedSongCount = changedSongIds.length;
+
+      if (updatedSongCount > 0) {
+        songsRef.current = updatedSongs;
+        setSongs(updatedSongs);
+        writeCachedSongs(updatedSongs);
+      }
+
+      // 2. Update all matching tracks in exclusive albums
+      const currentAlbums = exclusiveAlbumsRef.current;
+      const changedAlbumTrackIds = new Set<string>();
+      const updatedAlbumMap = new Map<string, ExclusiveAlbum>();
+      const updatedAlbums = currentAlbums.map((alb) => {
+        if (!Array.isArray(alb.songs) || alb.songs.length === 0) return alb;
+        let albumModified = false;
+        const nextTracks = alb.songs.map((track) => {
+          if (matchesArtist(track.artists) && (track.coverImage || '').trim() !== nextCover) {
+            albumModified = true;
+            changedAlbumTrackIds.add(track.id);
+            return { ...track, coverImage: nextCover };
+          }
+          return track;
+        });
+        if (!albumModified) return alb;
+        const nextAlbum = { ...alb, songs: nextTracks };
+        updatedAlbumMap.set(alb.id, nextAlbum);
+        return nextAlbum;
+      });
+      updatedAlbumTrackCount = changedAlbumTrackIds.size;
+
+      if (updatedAlbumTrackCount > 0) {
+        exclusiveAlbumsRef.current = updatedAlbums;
+        setExclusiveAlbums(updatedAlbums);
+        writeCachedAlbums(updatedAlbums);
+        setSelectedAlbum((prev) => (prev && updatedAlbumMap.has(prev.id) ? updatedAlbumMap.get(prev.id)! : prev));
+      }
+
+      // 3. Immediately update live playback state (currentSong, queue, history)
+      const changedSongIdSet = new Set(changedSongIds);
+      const shouldUpdatePlayableCover = (item: Song) =>
+        changedSongIdSet.has(item.id) ||
+        changedAlbumTrackIds.has(item.id) ||
+        (matchesArtist(item.artists) && (item.coverImage || '').trim() !== nextCover);
+
+      setCurrentSong((cur) => (cur && shouldUpdatePlayableCover(cur) ? { ...cur, coverImage: nextCover } : cur));
+      setQueue((prev) => {
+        let modified = false;
+        const next = prev.map((q) => {
+          if (shouldUpdatePlayableCover(q)) {
+            modified = true;
+            return { ...q, coverImage: nextCover };
+          }
+          return q;
+        });
+        if (modified) queueRef.current = next;
+        return modified ? next : prev;
+      });
+      setHistory((prev) => {
+        let modified = false;
+        const next = prev.map((h) => {
+          if (shouldUpdatePlayableCover(h)) {
+            modified = true;
+            return { ...h, coverImage: nextCover };
+          }
+          return h;
+        });
+        if (modified) historyRef.current = next;
+        return modified ? next : prev;
+      });
+
+      // 4. Persist cover updates to Firebase RTDB & Firestore
+      await Promise.all([
+        updatedSongCount > 0 ? MusicService.updateSongsCoverImage(changedSongIds, nextCover) : Promise.resolve(),
+        updatedAlbumTrackCount > 0 ? MusicService.saveExclusiveAlbums(updatedAlbums) : Promise.resolve(),
+      ]);
+    }
+
+    return { updatedSongCount, updatedAlbumTrackCount };
   };
 
   const deleteArtistBio = async (id: string) => {
@@ -882,10 +1095,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cleanupUserSubs();
       setIsAuthLoading(true);
       if (fbUser) {
-        const [directMember, remoteLikedResult, remoteLikedAlbums, audioSettings, loadedCheckIn] = await Promise.all([
+        const [
+          directMember,
+          remoteLikedResult,
+          remoteLikedAlbums,
+          remoteFollowedArtists,
+          remoteNotifState,
+          audioSettings,
+          loadedCheckIn,
+        ] = await Promise.all([
           MusicService.fetchMemberByUid(fbUser.uid),
           MusicService.fetchLikedSongs(fbUser.uid),
           MusicService.fetchLikedAlbums(fbUser.uid),
+          MusicService.fetchFollowedArtists(fbUser.uid),
+          MusicService.fetchArtistNotifications(fbUser.uid),
           MusicService.fetchAudioSettings(fbUser.uid),
           MusicService.fetchDailyCheckIn(fbUser.uid),
         ]);
@@ -931,11 +1154,56 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ...(remoteLikedAlbums || []),
           ])
         );
+        const localUserFollowed = readCachedFollowedArtists(fbUser.uid);
+        const guestFollowed = readCachedFollowedArtists(undefined);
+        const mergedFollowed = Array.from(
+          new Set([
+            ...(Array.isArray(currentMember.followedArtists) ? currentMember.followedArtists : []),
+            ...(remoteFollowedArtists || []),
+            ...localUserFollowed,
+            ...guestFollowed,
+          ].map((k) => normalizeArtistKey(k)).filter(Boolean))
+        );
+
+        const localNotifCache = readCachedArtistNotifs(fbUser.uid);
+        const guestNotifCache = readCachedArtistNotifs(undefined);
+        const mergedSeenMap: Record<string, string[]> = {
+          ...(guestNotifCache.seenSongIdsByArtist || {}),
+          ...(localNotifCache.seenSongIdsByArtist || {}),
+          ...(remoteNotifState?.seenSongIdsByArtist || {}),
+        };
+        const notifMap = new Map<string, ArtistNewSongNotification>();
+        [
+          ...(remoteNotifState?.notifications || []),
+          ...(localNotifCache.notifications || []),
+          ...(guestNotifCache.notifications || []),
+        ].forEach((n) => {
+          if (n && n.id && !notifMap.has(n.id)) {
+            notifMap.set(n.id, n);
+          }
+        });
+        const mergedNotifs = Array.from(notifMap.values())
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+          .slice(0, 50);
+
+        followedArtistsRef.current = mergedFollowed;
+        setFollowedArtists(mergedFollowed);
+        writeCachedFollowedArtists(fbUser.uid, mergedFollowed);
+
+        seenArtistSongIdsRef.current = mergedSeenMap;
+        artistNotificationsRef.current = mergedNotifs;
+        setArtistNotifications(mergedNotifs);
+        writeCachedArtistNotifs(fbUser.uid, mergedNotifs, mergedSeenMap);
+
+        if (guestFollowed.length > 0 && mergedFollowed.length > (remoteFollowedArtists?.length || 0)) {
+          MusicService.saveFollowedArtists(fbUser.uid, mergedFollowed);
+        }
 
         currentMember = {
           ...currentMember,
           likedSongIds: mergedLikes,
           likedAlbumIds: mergedAlbumLikes,
+          followedArtists: mergedFollowed,
         };
 
         const resolvedCheckIn: DailyCheckInState = mergeDailyCheckInStates(
@@ -1079,6 +1347,13 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setBlockedSongIds([]);
         setLikedSongIds([]);
         setLikedAlbumIds([]);
+        const guestFollow = readCachedFollowedArtists(undefined);
+        followedArtistsRef.current = guestFollow;
+        setFollowedArtists(guestFollow);
+        const guestNotifs = readCachedArtistNotifs(undefined);
+        seenArtistSongIdsRef.current = guestNotifs.seenSongIdsByArtist;
+        artistNotificationsRef.current = guestNotifs.notifications;
+        setArtistNotifications(guestNotifs.notifications);
         setPlaylists([]);
         setSelectedPlaylist(null);
         // Fetch guest shared audio settings lazily only when logged out
@@ -1121,6 +1396,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const unsubscribeRealtime = MusicService.subscribeToSongs((updatedSongs) => {
+      hasLoadedCatalogSongsRef.current = true;
       const raw = updatedSongs || [];
       writeCachedSongs(raw);
       const list = mergeWithAuthorizedMasters(raw);
@@ -1292,6 +1568,13 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setBlockedSongIds([]);
     setLikedSongIds([]);
     setLikedAlbumIds([]);
+    const guestFollow = readCachedFollowedArtists(undefined);
+    followedArtistsRef.current = guestFollow;
+    setFollowedArtists(guestFollow);
+    const guestNotifs = readCachedArtistNotifs(undefined);
+    seenArtistSongIdsRef.current = guestNotifs.seenSongIdsByArtist;
+    artistNotificationsRef.current = guestNotifs.notifications;
+    setArtistNotifications(guestNotifs.notifications);
     setPlaylists([]);
     setSelectedPlaylist(null);
     if (activeDesktopTab === 'admin') {
@@ -2126,6 +2409,244 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return next;
     });
   };
+
+  // -------------------------------------------------------------
+  // Artist Follow & New Song Notifications
+  // -------------------------------------------------------------
+  const collectCatalogItemsForArtist = (artistKey: string) => {
+    const items: Array<{
+      id: string;
+      title: string;
+      artists: string;
+      coverImage?: string;
+      isAlbumTrack?: boolean;
+      albumId?: string;
+      albumTitle?: string;
+    }> = [];
+    const seen = new Set<string>();
+
+    for (const s of songsRef.current) {
+      if (songHasArtist(s.artists, artistKey) && !seen.has(s.id)) {
+        seen.add(s.id);
+        items.push({
+          id: s.id,
+          title: s.title,
+          artists: s.artists,
+          coverImage: s.coverImage,
+          isAlbumTrack: false,
+        });
+      }
+    }
+
+    for (const alb of exclusiveAlbumsRef.current) {
+      for (const track of alb.songs || []) {
+        if (songHasArtist(track.artists, artistKey) && !seen.has(track.id)) {
+          seen.add(track.id);
+          items.push({
+            id: track.id,
+            title: track.title,
+            artists: track.artists,
+            coverImage: track.coverImage || alb.coverImage,
+            isAlbumTrack: true,
+            albumId: alb.id,
+            albumTitle: alb.title,
+          });
+        }
+      }
+    }
+
+    return items;
+  };
+
+  const isFollowingArtist = (artistName?: string | null): boolean => {
+    const key = normalizeArtistKey(artistName);
+    if (!key) return false;
+    return followedArtists.includes(key);
+  };
+
+  const toggleFollowArtist = (artistName: string) => {
+    const key = normalizeArtistKey(artistName);
+    if (!key) return;
+
+    const uid = currentUser?.uid || null;
+    const isCurrentlyFollowed = followedArtistsRef.current.includes(key);
+    const nextFollowed = isCurrentlyFollowed
+      ? followedArtistsRef.current.filter((k) => k !== key)
+      : [...followedArtistsRef.current, key];
+
+    followedArtistsRef.current = nextFollowed;
+    setFollowedArtists(nextFollowed);
+    writeCachedFollowedArtists(uid, nextFollowed);
+
+    const nextSeen = { ...seenArtistSongIdsRef.current };
+    if (isCurrentlyFollowed) {
+      delete nextSeen[key];
+    } else {
+      nextSeen[key] = collectCatalogItemsForArtist(key).map((item) => item.id);
+    }
+    seenArtistSongIdsRef.current = nextSeen;
+    writeCachedArtistNotifs(uid, artistNotificationsRef.current, nextSeen);
+
+    if (uid) {
+      setCurrentUser((cur) => (cur ? { ...cur, followedArtists: nextFollowed } : cur));
+      MusicService.saveFollowedArtists(uid, nextFollowed);
+      MusicService.saveArtistNotifications(uid, artistNotificationsRef.current, nextSeen);
+    }
+  };
+
+  const showNewSongToast = (notif: ArtistNewSongNotification) => {
+    setActiveNewSongToast(notif);
+    if (newSongToastTimerRef.current !== null) {
+      window.clearTimeout(newSongToastTimerRef.current);
+    }
+    newSongToastTimerRef.current = window.setTimeout(() => {
+      setActiveNewSongToast(null);
+      newSongToastTimerRef.current = null;
+    }, 8500);
+  };
+
+  const dismissNewSongToast = () => {
+    if (newSongToastTimerRef.current !== null) {
+      window.clearTimeout(newSongToastTimerRef.current);
+      newSongToastTimerRef.current = null;
+    }
+    setActiveNewSongToast(null);
+  };
+
+  const persistNotifUpdate = (nextNotifs: ArtistNewSongNotification[]) => {
+    const uid = currentUser?.uid || null;
+    artistNotificationsRef.current = nextNotifs;
+    setArtistNotifications(nextNotifs);
+    writeCachedArtistNotifs(uid, nextNotifs, seenArtistSongIdsRef.current);
+    if (uid) {
+      MusicService.saveArtistNotifications(uid, nextNotifs, seenArtistSongIdsRef.current);
+    }
+  };
+
+  const markNotificationRead = (notificationId: string) => {
+    const next = artistNotificationsRef.current.map((n) =>
+      n.id === notificationId ? { ...n, read: true } : n
+    );
+    persistNotifUpdate(next);
+  };
+
+  const markAllNotificationsRead = () => {
+    const next = artistNotificationsRef.current.map((n) => ({ ...n, read: true }));
+    persistNotifUpdate(next);
+  };
+
+  const markArtistNotificationsRead = (artistName: string) => {
+    const key = normalizeArtistKey(artistName);
+    if (!key) return;
+    const next = artistNotificationsRef.current.map((n) =>
+      n.artistKey === key ? { ...n, read: true } : n
+    );
+    persistNotifUpdate(next);
+  };
+
+  const clearArtistNotifications = () => {
+    persistNotifUpdate([]);
+  };
+
+  const playNotificationSong = (notification: ArtistNewSongNotification) => {
+    markNotificationRead(notification.id);
+    if (activeNewSongToast?.id === notification.id) {
+      dismissNewSongToast();
+    }
+    if (notification.isAlbumTrack && notification.albumId) {
+      const alb = exclusiveAlbumsRef.current.find((a) => a.id === notification.albumId);
+      const track = alb?.songs?.find((s) => s.id === notification.songId);
+      if (alb && track) {
+        playAlbumTrack(track, alb);
+        return;
+      }
+    }
+    const foundSong = songsRef.current.find((s) => s.id === notification.songId);
+    if (foundSong) {
+      playSong(foundSong);
+      return;
+    }
+    navigateToArtist(notification.artistName);
+  };
+
+  // Detect newly added songs / album tracks for followed artists
+  useEffect(() => {
+    if (!hasLoadedCatalogSongsRef.current && songs.length === 0) return;
+    if (followedArtists.length === 0) return;
+
+    const uid = currentUser?.uid || null;
+    const nextSeen = { ...seenArtistSongIdsRef.current };
+    let seenChanged = false;
+    const existingNotifIds = new Set(artistNotificationsRef.current.map((n) => n.id));
+    const newlyGenerated: ArtistNewSongNotification[] = [];
+
+    for (const artistKey of followedArtists) {
+      const currentItems = collectCatalogItemsForArtist(artistKey);
+      const knownIds = nextSeen[artistKey];
+
+      if (!Array.isArray(knownIds)) {
+        nextSeen[artistKey] = currentItems.map((i) => i.id);
+        seenChanged = true;
+        continue;
+      }
+
+      const knownSet = new Set(knownIds);
+      const addedItems = currentItems.filter((item) => !knownSet.has(item.id));
+      if (addedItems.length > 0) {
+        nextSeen[artistKey] = Array.from(new Set([...knownIds, ...addedItems.map((i) => i.id)]));
+        seenChanged = true;
+
+        const bioMatch = artistBiosRef.current.find(
+          (b) => normalizeArtistKey(b.name) === artistKey
+        );
+
+        for (const item of addedItems) {
+          const notifId = `${artistKey}__${item.id}`;
+          if (existingNotifIds.has(notifId)) continue;
+          existingNotifIds.add(notifId);
+
+          const matchedToken =
+            parseArtistNames(item.artists).find((tok) => normalizeArtistKey(tok) === artistKey) ||
+            bioMatch?.name ||
+            artistKey;
+
+          newlyGenerated.push({
+            id: notifId,
+            artistKey,
+            artistName: formatArtistName(bioMatch?.name || matchedToken),
+            songId: item.id,
+            songTitle: item.title,
+            coverImage: item.coverImage || bioMatch?.avatarUrl || '',
+            isAlbumTrack: item.isAlbumTrack,
+            albumId: item.albumId,
+            albumTitle: item.albumTitle,
+            createdAt: new Date().toISOString(),
+            read: false,
+          });
+        }
+      }
+    }
+
+    if (newlyGenerated.length > 0) {
+      seenArtistSongIdsRef.current = nextSeen;
+      const nextNotifs = [...newlyGenerated.reverse(), ...artistNotificationsRef.current].slice(0, 50);
+      artistNotificationsRef.current = nextNotifs;
+      setArtistNotifications(nextNotifs);
+      writeCachedArtistNotifs(uid, nextNotifs, nextSeen);
+      if (uid) {
+        MusicService.saveArtistNotifications(uid, nextNotifs, nextSeen);
+      }
+      showNewSongToast(newlyGenerated[newlyGenerated.length - 1]);
+    } else if (seenChanged) {
+      seenArtistSongIdsRef.current = nextSeen;
+      writeCachedArtistNotifs(uid, artistNotificationsRef.current, nextSeen);
+      if (uid) {
+        MusicService.saveArtistNotifications(uid, artistNotificationsRef.current, nextSeen);
+      }
+    }
+  }, [songs, exclusiveAlbums, followedArtists, currentUser?.uid]);
+
+  const unreadNotificationCount = artistNotifications.filter((n) => !n.read).length;
 
   const blockSong = (songId: string) => {
     setBlockedSongIds((prev) => {
@@ -3614,6 +4135,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         adminArtistJumpTarget,
         openArtistEditInAdmin,
         clearAdminArtistJumpTarget,
+
+        // Artist Follow & New Song Notifications
+        followedArtists,
+        isFollowingArtist,
+        toggleFollowArtist,
+        artistNotifications,
+        unreadNotificationCount,
+        activeNewSongToast,
+        dismissNewSongToast,
+        markNotificationRead,
+        markAllNotificationsRead,
+        markArtistNotificationsRead,
+        clearArtistNotifications,
+        playNotificationSong,
 
         // Daily Check-In
         dailyCheckInState,
