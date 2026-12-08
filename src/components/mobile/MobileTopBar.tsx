@@ -342,21 +342,6 @@ export const MobileTopBar: React.FC = () => {
           <Mic2 className="w-3.5 h-3.5" />
           <span>Tiểu Sử Ca Sĩ</span>
         </button>
-
-        <button
-          onClick={() => setIsDailyCheckInModalOpen(true)}
-          className={`relative flex items-center gap-1.5 px-3 py-1 rounded-full whitespace-nowrap transition-all cursor-pointer shrink-0 ${
-            hasCheckedInToday
-              ? 'bg-emerald-500/20 border border-emerald-500/35 text-emerald-300'
-              : 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 border border-amber-400/45 text-amber-200'
-          }`}
-        >
-          <CalendarCheck className="w-3.5 h-3.5" />
-          <span>{hasCheckedInToday ? 'Đã điểm danh' : 'Điểm Danh'}</span>
-          {!hasCheckedInToday && (
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-          )}
-        </button>
       </div>
     </div>
   );

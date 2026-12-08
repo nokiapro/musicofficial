@@ -333,12 +333,14 @@ h1, h2, h3, .font-display {
   .animate-soundwave-1,
   .animate-soundwave-2,
   .animate-soundwave-3,
-  .animate-soundwave-4 {
+  .animate-soundwave-4,
+  .wavy-progress-svg,
+  .marquee-loop-track {
     animation: none !important;
   }
 }
 
-/* Vinyl Spin Animations */
+/* Vinyl Spin Animations (gentle, slow rotation) */
 @keyframes spinSlow {
   from {
     transform: rotate(0deg);
@@ -358,11 +360,40 @@ h1, h2, h3, .font-display {
 }
 
 .animate-spin-slow {
-  animation: spinSlow 12s linear infinite;
+  animation: spinSlow 22s linear infinite;
 }
 
 .animate-spin-slower {
-  animation: spinSlow 20s linear infinite;
+  animation: spinSlow 32s linear infinite;
+}
+
+/* Wavy progress bar ripple animation (seamless 24px period) */
+@keyframes wavyBarSlide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-24px);
+  }
+}
+
+.wavy-progress-svg {
+  animation: wavyBarSlide 1.1s linear infinite;
+  will-change: transform;
+}
+
+/* Smooth marquee scroll for long song titles */
+@keyframes marqueeLoop {
+  0%, 14% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(var(--marquee-distance, -100%));
+  }
+}
+
+.marquee-loop-track {
+  animation: marqueeLoop var(--marquee-duration, 9s) linear infinite;
 }
 
 /* Soundwave jumping bar animations for cover corners & lyrics */

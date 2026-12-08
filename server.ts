@@ -2633,8 +2633,9 @@ async function startServer() {
       }
 
       const currentSet = new Set(user.likedSongIds);
+      const wasLiked = currentSet.has(targetId);
       const shouldLike =
-        typeof req.body?.liked === 'boolean' ? req.body.liked : !currentSet.has(targetId);
+        typeof req.body?.liked === 'boolean' ? req.body.liked : !wasLiked;
       if (shouldLike) currentSet.add(targetId);
       else currentSet.delete(targetId);
       const nextLikes = Array.from(currentSet);
@@ -2652,12 +2653,29 @@ async function startServer() {
         'PUT'
       );
 
+      let updatedSongLikesCount: number | undefined;
+      if (shouldLike !== wasLiked) {
+        const existingSongResp = await fetchRtdbJson<RawSong | null>(`songs/${targetId}`, user.idToken);
+        const existingSong = existingSongResp.ok ? existingSongResp.data : null;
+        if (existingSong && typeof existingSong === 'object') {
+          const curCount = typeof existingSong.likesCount === 'number' ? existingSong.likesCount : Number(existingSong.likesCount) || 0;
+          updatedSongLikesCount = shouldLike ? curCount + 1 : Math.max(0, curCount - 1);
+          await writeRtdbJson(
+            `songs/${targetId}`,
+            { likesCount: updatedSongLikesCount },
+            user.idToken,
+            'PATCH'
+          );
+        }
+      }
+
       res.json({
         success: savedMember,
         type: 'song',
         songId: targetId,
         liked: shouldLike,
         likedSongIds: nextLikes,
+        ...(typeof updatedSongLikesCount === 'number' ? { likesCount: updatedSongLikesCount } : {}),
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi cập nhật danh sách yêu thích.' });

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from '../common/ArtistNames';
+import { WavyProgressBar } from '../common/WavyProgressBar';
 
 export const DesktopPlayerBar: React.FC = () => {
   const {
@@ -273,24 +274,15 @@ export const DesktopPlayerBar: React.FC = () => {
           <span className="text-[11px] font-medium text-white/65 font-mono tabular-nums select-none min-w-[38px] text-right">
             {formatTime(displayProgressTime)}
           </span>
-          <div
-            ref={progressTrackRef}
+          <WavyProgressBar
+            trackRef={progressTrackRef}
+            progressPercent={progressPercent}
+            isPlaying={isPlaying}
+            isDragging={isDraggingProgress}
+            valueNow={displayProgressTime}
+            valueMax={safeDuration}
             onPointerDown={handleProgressPointerDown}
-            className="relative flex-1 py-2 cursor-pointer group flex items-center"
-            role="slider"
-            aria-valuemin={0}
-            aria-valuemax={safeDuration}
-            aria-valuenow={displayProgressTime}
-          >
-            <div className="w-full h-1.5 rounded-full glass-track overflow-visible relative">
-              <div
-                className={`h-full rounded-full glass-fill relative ${isDraggingProgress ? '' : 'transition-[width] duration-100 ease-linear'}`}
-                style={{ width: `${progressPercent}%` }}
-              >
-                <span className="w-3 h-3 rounded-full bg-white shadow-md absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-              </div>
-            </div>
-          </div>
+          />
           <span className="text-[11px] font-medium text-white/65 font-mono tabular-nums select-none min-w-[38px] text-left">
             {formatTime(safeDuration)}
           </span>

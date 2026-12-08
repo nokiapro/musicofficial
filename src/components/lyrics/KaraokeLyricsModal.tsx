@@ -16,6 +16,7 @@ import { cleanLyricText } from '../../utils/lyricUtils';
 import { SoundWaveIcon } from '../common/SoundWaveIcon';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAnimatedData } from '../../hooks/useAnimatedPresence';
+import { WavyProgressBar } from '../common/WavyProgressBar';
 
 export const KaraokeLyricsModal: React.FC = () => {
   const {
@@ -339,32 +340,17 @@ export const KaraokeLyricsModal: React.FC = () => {
               {formatTime(displayTime)}
             </span>
 
-            {/* Scrubber track with gradient from emerald green to pink matching Screenshot 1 */}
-            <div
-              ref={scrubTrackRef}
+            <WavyProgressBar
+              trackRef={scrubTrackRef}
+              progressPercent={progressPercent}
+              isPlaying={isPlaying}
+              isDragging={isScrubbing}
+              valueNow={displayTime}
+              valueMax={safeDuration}
               onPointerDown={handleScrubPointerDown}
-              className="flex-1 py-2 flex items-center cursor-pointer group relative"
-            >
-              <div className="w-full h-1.5 rounded-full bg-white/20 relative overflow-hidden shadow-inner">
-                <div
-                  className={`h-full rounded-full relative ${
-                    isScrubbing ? '' : 'transition-[width] duration-100 ease-linear'
-                  }`}
-                  style={{
-                    width: `${progressPercent}%`,
-                    background: 'linear-gradient(to right, #10b981 0%, #14b8a6 45%, #ec4899 100%)',
-                  }}
-                />
-              </div>
-
-              {/* Slider thumb knob on hover / drag */}
-              <div
-                className={`absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_8px_rgba(236,72,153,0.8)] ring-2 ring-emerald-400 pointer-events-none transition-opacity ${
-                  isScrubbing ? 'opacity-100 scale-110' : 'opacity-0 group-hover:opacity-100'
-                }`}
-                style={{ left: `calc(${progressPercent}% - 7px)` }}
-              />
-            </div>
+              gradientColors={['#10b981', '#14b8a6', '#ec4899']}
+              thumbClassName="ring-2 ring-emerald-400 shadow-[0_0_8px_rgba(236,72,153,0.8)]"
+            />
 
             <span className="text-xs font-mono font-bold text-white/80 tabular-nums shrink-0 select-none">
               {formatTime(safeDuration)}

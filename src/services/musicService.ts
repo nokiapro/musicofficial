@@ -1,4 +1,4 @@
-import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo } from 'firebase/database';
+import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo, runTransaction } from 'firebase/database';
 import { rtdb, auth, getLazyFirestore } from './firebase';
 import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification } from '../types/music';
 
@@ -744,6 +744,52 @@ export const MusicService = {
     }
 
     return true;
+  },
+
+  // Atomically update likesCount (+1 or -1) for a song in Firebase RTDB & Firestore
+  async updateSongLikesCount(
+    songId: string,
+    delta: 1 | -1,
+    isAlbumTrack = false,
+    fallbackCount?: number
+  ): Promise<number | null> {
+    if (!songId || isAlbumTrack) return fallbackCount ?? null;
+
+    let committedCount: number | null = fallbackCount ?? null;
+
+    try {
+      const likesRef = ref(rtdb, `songs/${songId}/likesCount`);
+      const txResult = await runTransaction(likesRef, (currentVal) => {
+        const current = typeof currentVal === 'number' && !isNaN(currentVal) ? currentVal : 0;
+        if (delta > 0) return current + 1;
+        return Math.max(0, current - 1);
+      });
+      if (txResult.committed) {
+        const val = txResult.snapshot.val();
+        if (typeof val === 'number' && !isNaN(val)) {
+          committedCount = val;
+        }
+      }
+    } catch (err) {
+      console.warn('Firebase RTDB likesCount update warning:', err);
+    }
+
+    try {
+      const { db, doc, runTransaction: runFirestoreTransaction } = await getLazyFirestore();
+      const songDocRef = doc(db, 'songs', songId);
+      await runFirestoreTransaction(db, async (tx) => {
+        const snap = await tx.get(songDocRef);
+        if (!snap.exists()) return;
+        const data = snap.data() as Record<string, any>;
+        const current = typeof data?.likesCount === 'number' && !isNaN(data.likesCount) ? data.likesCount : 0;
+        const nextVal = delta > 0 ? current + 1 : Math.max(0, current - 1);
+        tx.update(songDocRef, { likesCount: nextVal });
+      });
+    } catch (err) {
+      console.warn('Firestore likesCount update warning:', err);
+    }
+
+    return committedCount;
   },
 
   // Update only coverImage for multiple songs safely (never overwrites protected song_masters)

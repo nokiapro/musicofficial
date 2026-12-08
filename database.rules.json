@@ -11,6 +11,9 @@
         "playCount": {
           ".write": "newData.isNumber() && (!data.exists() || newData.val() >= data.val())"
         },
+        "likesCount": {
+          ".write": "newData.isNumber() && newData.val() >= 0 && (!data.exists() ? newData.val() <= 1 : (newData.val() === data.val() + 1 || newData.val() === data.val() - 1 || newData.val() === 0))"
+        },
         "mp3Url": {
           ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
         },

@@ -24,6 +24,9 @@ import {
   Star,
   Music,
   Globe,
+  MoreVertical,
+  ListPlus,
+  CheckCircle,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ArtistBio, Song } from '../../types/music';
@@ -60,6 +63,7 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
     toggleLike,
     likedSongIds,
     openAddToPlaylistModal,
+    playlists,
     openShareModal,
     isAdmin,
     setActiveDesktopTab,
@@ -74,6 +78,8 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
   } = useMusic();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeMenuSongId, setActiveMenuSongId] = useState<string | null>(null);
+  const [menuPositionMap, setMenuPositionMap] = useState<Record<string, 'down' | 'up'>>({});
   const pageRootRef = useRef<HTMLDivElement | null>(null);
 
   // Extract all unique artists across the entire catalog (songs + album tracks)
@@ -272,7 +278,23 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
     setScrollTrigger((t) => t + 1);
   };
 
+  const handleToggleSongMenu = (e: React.MouseEvent, songId: string) => {
+    e.stopPropagation();
+    if (activeMenuSongId === songId) {
+      setActiveMenuSongId(null);
+      return;
+    }
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const dir = spaceBelow >= 220 ? 'down' : 'up';
+    setMenuPositionMap((prev) => ({ ...prev, [songId]: dir }));
+    setActiveMenuSongId(songId);
+  };
+
   const handleSongClick = (song: Song) => {
+    if (activeMenuSongId) {
+      setActiveMenuSongId(null);
+    }
     if (currentSong?.id === song.id) {
       togglePlay();
       return;
@@ -599,46 +621,146 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                         {`${(Number(song.playCount) || 0).toLocaleString('vi-VN')} lượt nghe`}
                       </div>
 
-                      {/* Actions */}
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleLike(song.id);
-                          }}
-                          className={`rounded-lg p-1.5 transition-colors hover:bg-white/10 ${
-                            isLiked ? 'text-red-500' : 'text-white/40 hover:text-white'
-                          }`}
-                          title={isLiked ? 'Bỏ thích' : 'Yêu thích'}
-                        >
-                          <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
-                        </button>
+                      {/* Actions: Mobile uses 3-dots vertical menu; Desktop keeps inline quick buttons */}
+                      {effectiveIsMobile ? (
+                        <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+                          {activeMenuSongId === song.id && (
+                            <div
+                              className="fixed inset-0 z-30 bg-transparent"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveMenuSongId(null);
+                              }}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleSongMenu(e, song.id)}
+                            style={
+                              activeMenuSongId === song.id
+                                ? { backgroundColor: 'var(--color-accent)' }
+                                : undefined
+                            }
+                            className={`relative z-40 p-1.5 rounded-xl transition-all cursor-pointer ${
+                              activeMenuSongId === song.id
+                                ? 'text-white shadow-md'
+                                : 'hover:bg-white/10 text-white/60 hover:text-white'
+                            }`}
+                            title="Tùy chọn bài hát"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openAddToPlaylistModal(song);
-                          }}
-                          className="rounded-lg p-1.5 text-white/40 transition-colors hover:bg-white/10 hover:text-white"
-                          title="Thêm vào playlist"
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
+                          {activeMenuSongId === song.id && (
+                            <div
+                              style={{ color: 'var(--text-primary)' }}
+                              className={`glass-panel absolute right-0 ${
+                                menuPositionMap[song.id] === 'up'
+                                  ? 'bottom-9 origin-bottom-right'
+                                  : 'top-9 origin-top-right'
+                              } w-48 rounded-2xl shadow-2xl p-1.5 z-40 text-xs space-y-0.5 animate-in fade-in zoom-in-95 duration-150`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  toggleLike(song.id);
+                                  setActiveMenuSongId(null);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left transition-colors cursor-pointer"
+                              >
+                                <Heart
+                                  className={`w-3.5 h-3.5 ${
+                                    isLiked ? 'text-red-500 fill-red-500' : 'text-white/70'
+                                  }`}
+                                />
+                                <span>{isLiked ? 'Đã yêu thích' : 'Yêu thích bài hát'}</span>
+                              </button>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openShareModal(song);
-                          }}
-                          className="rounded-lg p-1.5 text-white/40 transition-colors hover:bg-white/10 hover:text-white"
-                          title="Chia sẻ bài hát"
-                        >
-                          <Share2 className="h-4 w-4" />
-                        </button>
-                      </div>
+                              {playlists.some(
+                                (pl) => Array.isArray(pl.songIds) && pl.songIds.includes(song.id)
+                              ) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    openAddToPlaylistModal(song);
+                                    setActiveMenuSongId(null);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left transition-colors text-emerald-400 cursor-pointer"
+                                >
+                                  <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                  <span className="font-semibold text-emerald-400">
+                                    Đã thêm vào playlist
+                                  </span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    openAddToPlaylistModal(song);
+                                    setActiveMenuSongId(null);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left transition-colors cursor-pointer"
+                                >
+                                  <ListPlus className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                                  <span>Thêm vào playlist</span>
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  openShareModal(song);
+                                  setActiveMenuSongId(null);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left transition-colors cursor-pointer"
+                              >
+                                <Share2 className="w-3.5 h-3.5 text-cyan-400" />
+                                <span>Chia sẻ bài hát</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleLike(song.id);
+                            }}
+                            className={`rounded-lg p-1.5 transition-colors hover:bg-white/10 ${
+                              isLiked ? 'text-red-500' : 'text-white/40 hover:text-white'
+                            }`}
+                            title={isLiked ? 'Bỏ thích' : 'Yêu thích'}
+                          >
+                            <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openAddToPlaylistModal(song);
+                            }}
+                            className="rounded-lg p-1.5 text-white/40 transition-colors hover:bg-white/10 hover:text-white"
+                            title="Thêm vào playlist"
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openShareModal(song);
+                            }}
+                            className="rounded-lg p-1.5 text-white/40 transition-colors hover:bg-white/10 hover:text-white"
+                            title="Chia sẻ bài hát"
+                          >
+                            <Share2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

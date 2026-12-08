@@ -59,6 +59,17 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['playCount']) &&
         incoming().playCount is number &&
         incoming().playCount == existing().playCount + 1
+      ) || (
+        incoming().diff(existing()).affectedKeys().hasOnly(['likesCount']) &&
+        incoming().likesCount is number &&
+        incoming().likesCount >= 0 &&
+        (
+          (!existing().keys().hasAny(['likesCount']) && incoming().likesCount <= 1) ||
+          (existing().likesCount is number && (
+            incoming().likesCount == existing().likesCount + 1 ||
+            incoming().likesCount == existing().likesCount - 1
+          ))
+        )
       );
     }
 

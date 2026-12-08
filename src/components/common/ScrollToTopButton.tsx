@@ -1,10 +1,11 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { ArrowUp } from 'lucide-react';
 
 interface ScrollToTopButtonProps {
   scrollContainerRef: React.RefObject<HTMLElement | null>;
   resetKey?: string | null;
   threshold?: number;
+  autoHideMs?: number;
   className?: string;
   style?: React.CSSProperties;
   compact?: boolean;
@@ -14,42 +15,86 @@ export const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({
   scrollContainerRef,
   resetKey,
   threshold = 140,
+  autoHideMs = 5000,
   className = '',
   style,
   compact = false,
 }) => {
   const [visible, setVisible] = useState(false);
+  const hideTimerRef = useRef<number | null>(null);
+  const isInteractingRef = useRef(false);
 
-  const checkScroll = useCallback(() => {
-    const el = scrollContainerRef.current;
-    if (!el) {
-      setVisible(false);
-      return;
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
     }
+  }, []);
 
+  const scheduleHide = useCallback(() => {
+    clearHideTimer();
+    if (isInteractingRef.current) return;
+    hideTimerRef.current = window.setTimeout(() => {
+      setVisible(false);
+      hideTimerRef.current = null;
+    }, autoHideMs);
+  }, [autoHideMs, clearHideTimer]);
+
+  const canShowAtCurrentScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return false;
     const { scrollTop, scrollHeight, clientHeight } = el;
     const isScrollable = scrollHeight > clientHeight + 60;
-    if (!isScrollable) {
-      setVisible(false);
-      return;
-    }
+    if (!isScrollable) return false;
 
     const distanceFromBottom = scrollHeight - clientHeight - scrollTop;
     const isNearBottom = scrollTop > 40 && distanceFromBottom <= 120;
-    setVisible(scrollTop >= threshold || isNearBottom);
+    return scrollTop >= threshold || isNearBottom;
   }, [scrollContainerRef, threshold]);
+
+  const revealOnUserMove = useCallback(() => {
+    if (!canShowAtCurrentScroll()) {
+      clearHideTimer();
+      setVisible(false);
+      return;
+    }
+    setVisible(true);
+    scheduleHide();
+  }, [canShowAtCurrentScroll, clearHideTimer, scheduleHide]);
+
+  // Reset visibility when tab/view changes
+  useEffect(() => {
+    clearHideTimer();
+    setVisible(false);
+  }, [resetKey, clearHideTimer]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
 
-    checkScroll();
-    const raf = window.requestAnimationFrame(checkScroll);
-    const handleScroll = () => checkScroll();
+    const handleScroll = () => {
+      revealOnUserMove();
+    };
+
+    const handleWheelOrTouchMove = () => {
+      if (canShowAtCurrentScroll()) {
+        revealOnUserMove();
+      }
+    };
+
+    const handleResizeOrMutate = () => {
+      if (!canShowAtCurrentScroll()) {
+        clearHideTimer();
+        setVisible(false);
+      }
+    };
 
     el.addEventListener('scroll', handleScroll, { passive: true });
+    el.addEventListener('wheel', handleWheelOrTouchMove, { passive: true });
+    el.addEventListener('touchmove', handleWheelOrTouchMove, { passive: true });
+
     const resizeObserver =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkScroll) : null;
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResizeOrMutate) : null;
     if (resizeObserver) {
       resizeObserver.observe(el);
       if (el.firstElementChild) {
@@ -58,17 +103,21 @@ export const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({
     }
 
     return () => {
-      window.cancelAnimationFrame(raf);
+      clearHideTimer();
       el.removeEventListener('scroll', handleScroll);
+      el.removeEventListener('wheel', handleWheelOrTouchMove);
+      el.removeEventListener('touchmove', handleWheelOrTouchMove);
       if (resizeObserver) {
         resizeObserver.disconnect();
       }
     };
-  }, [scrollContainerRef, checkScroll, resetKey]);
+  }, [scrollContainerRef, revealOnUserMove, canShowAtCurrentScroll, clearHideTimer, resetKey]);
 
   const handleScrollToTop = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
+    clearHideTimer();
+    setVisible(false);
     el.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -76,6 +125,22 @@ export const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({
     <button
       type="button"
       onClick={handleScrollToTop}
+      onMouseEnter={() => {
+        isInteractingRef.current = true;
+        clearHideTimer();
+      }}
+      onMouseLeave={() => {
+        isInteractingRef.current = false;
+        if (visible) scheduleHide();
+      }}
+      onTouchStart={() => {
+        isInteractingRef.current = true;
+        clearHideTimer();
+      }}
+      onTouchEnd={() => {
+        isInteractingRef.current = false;
+        if (visible) scheduleHide();
+      }}
       aria-label="Lên đầu trang"
       title="Lên đầu trang"
       style={style}

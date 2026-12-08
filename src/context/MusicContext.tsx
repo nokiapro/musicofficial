@@ -2359,40 +2359,55 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const toggleLike = (songId: string) => {
-    setLikedSongIds((prev) => {
-      const isCurrentlyLiked = prev.includes(songId);
-      const next = isCurrentlyLiked ? prev.filter((id) => id !== songId) : [...prev, songId];
-      if (currentUser?.uid) {
-        setCurrentUser((cur) => (cur ? { ...cur, likedSongIds: next } : cur));
-        setMembers((prevMembers) =>
-          prevMembers.map((m) => (m.uid === currentUser.uid ? { ...m, likedSongIds: next } : m))
-        );
-        MusicService.saveUserSettings(currentUser.uid, { likedSongIds: next });
-      }
+    const isCurrentlyLiked = likedSongIds.includes(songId);
+    const next = isCurrentlyLiked
+      ? likedSongIds.filter((id) => id !== songId)
+      : [...likedSongIds, songId];
 
-      // Cập nhật lượt tim theo thời gian thực trên cả danh sách songs và currentSong
-      setSongs((prevSongs) =>
-        prevSongs.map((s) => {
-          if (s.id === songId) {
-            const curLikes = s.likesCount ?? 0;
-            const updatedLikes = isCurrentlyLiked ? Math.max(0, curLikes - 1) : curLikes + 1;
-            return { ...s, likesCount: updatedLikes };
-          }
-          return s;
-        })
+    setLikedSongIds(next);
+
+    if (currentUser?.uid) {
+      setCurrentUser((cur) => (cur ? { ...cur, likedSongIds: next } : cur));
+      setMembers((prevMembers) =>
+        prevMembers.map((m) => (m.uid === currentUser.uid ? { ...m, likedSongIds: next } : m))
       );
+      MusicService.saveUserSettings(currentUser.uid, { likedSongIds: next });
+    }
 
-      setCurrentSong((cur) => {
-        if (cur && cur.id === songId) {
-          const curLikes = cur.likesCount ?? 0;
-          const updatedLikes = isCurrentlyLiked ? Math.max(0, curLikes - 1) : curLikes + 1;
-          return { ...cur, likesCount: updatedLikes };
+    const delta: 1 | -1 = isCurrentlyLiked ? -1 : 1;
+    const matchedSong = songs.find((s) => s.id === songId);
+    const isAlbumTrack =
+      !matchedSong &&
+      exclusiveAlbums.some((alb) => (alb.songs || []).some((t) => t.id === songId));
+    const currentBase =
+      matchedSong?.likesCount ??
+      (currentSong?.id === songId ? currentSong.likesCount : 0) ??
+      0;
+    const optimisticLikes = isCurrentlyLiked
+      ? Math.max(0, currentBase - 1)
+      : Math.max(1, currentBase + 1);
+
+    // Cập nhật lượt tim theo thời gian thực trên cả danh sách songs và currentSong
+    setSongs((prevSongs) =>
+      prevSongs.map((s) => (s.id === songId ? { ...s, likesCount: optimisticLikes } : s))
+    );
+
+    setCurrentSong((cur) =>
+      cur && cur.id === songId ? { ...cur, likesCount: optimisticLikes } : cur
+    );
+
+    void MusicService.updateSongLikesCount(songId, delta, isAlbumTrack, optimisticLikes).then(
+      (committed) => {
+        if (typeof committed === 'number' && !isNaN(committed)) {
+          setSongs((prevSongs) =>
+            prevSongs.map((s) => (s.id === songId ? { ...s, likesCount: committed } : s))
+          );
+          setCurrentSong((cur) =>
+            cur && cur.id === songId ? { ...cur, likesCount: committed } : cur
+          );
         }
-        return cur;
-      });
-
-      return next;
-    });
+      }
+    );
   };
 
   const toggleLikeAlbum = (albumId: string) => {

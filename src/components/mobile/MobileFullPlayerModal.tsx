@@ -28,9 +28,12 @@ import { MobilePlayerActionSheet } from './MobilePlayerActionSheet';
 import { cleanLyricText } from '../../utils/lyricUtils';
 import { SoundWaveIcon } from '../common/SoundWaveIcon';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
+import { WavyProgressBar } from '../common/WavyProgressBar';
+import { MarqueeText } from '../common/MarqueeText';
 
 export const MobileFullPlayerModal: React.FC = () => {
   const {
+    songs,
     currentSong,
     isPlaying,
     currentTime,
@@ -176,6 +179,14 @@ export const MobileFullPlayerModal: React.FC = () => {
   if (!shouldRenderPlayer || !currentSong) return null;
 
   const isLiked = likedSongIds.includes(currentSong.id);
+  const liveSongRecord = songs.find((s) => s.id === currentSong.id);
+  const rawLikesCount =
+    typeof liveSongRecord?.likesCount === 'number'
+      ? liveSongRecord.likesCount
+      : typeof currentSong.likesCount === 'number'
+      ? currentSong.likesCount
+      : 0;
+  const accurateLikesCount = Math.max(0, isLiked ? Math.max(1, rawLikesCount) : rawLikesCount);
   const currentFormat = songFormatMap[currentSong.id] || preferredAudioFormat;
 
   const safeDuration = Math.max(1, duration || 210);
@@ -367,9 +378,10 @@ export const MobileFullPlayerModal: React.FC = () => {
                     </div>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-display text-base font-extrabold text-[var(--text-primary)] truncate leading-snug">
-                      {currentSong.title}
-                    </h3>
+                    <MarqueeText
+                      text={currentSong.title}
+                      className="font-display text-base font-extrabold text-[var(--text-primary)] leading-snug"
+                    />
                     <div className="text-xs text-[var(--text-secondary)] truncate mt-0.5 font-medium">
                       <ArtistNames artists={currentSong.artists} linkClassName="text-[var(--text-secondary)] hover:text-white transition-colors" />
                     </div>
@@ -380,11 +392,7 @@ export const MobileFullPlayerModal: React.FC = () => {
                         title={isLiked ? 'Bỏ thích' : 'Thích bài hát'}
                       >
                         <Heart className={`w-3.5 h-3.5 ${isLiked ? 'text-red-500 fill-red-500' : 'text-red-400'}`} />
-                        <span>
-                          {typeof currentSong.likesCount === 'number'
-                            ? currentSong.likesCount.toLocaleString('vi-VN')
-                            : (isLiked ? 1 : 0).toLocaleString('vi-VN')}
-                        </span>
+                        <span>{accurateLikesCount.toLocaleString('vi-VN')}</span>
                       </button>
                       <span className="flex items-center gap-1 font-semibold text-cyan-400">
                         <Headphones className="w-3.5 h-3.5 text-cyan-400" />
@@ -546,11 +554,13 @@ export const MobileFullPlayerModal: React.FC = () => {
             <Share2 className="w-5 h-5" />
           </button>
 
-          {/* Center: Title & Artist */}
+          {/* Center: Title (with marquee if long) & Artist */}
           <div className="flex-1 min-w-0 text-center px-2">
-            <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--text-primary)] truncate leading-snug">
-              {currentSong.title}
-            </h2>
+            <MarqueeText
+              text={currentSong.title}
+              align="center"
+              className="font-display text-base sm:text-lg font-extrabold text-[var(--text-primary)] leading-snug"
+            />
             <div className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
               <ArtistNames
                 artists={currentSong.artists}
@@ -577,23 +587,16 @@ export const MobileFullPlayerModal: React.FC = () => {
 
         {/* Scrubber Progress Bar */}
         <div className="relative z-10 px-6 mb-2 shrink-0">
-          <div
-            ref={scrubTrackRef}
+          <WavyProgressBar
+            trackRef={scrubTrackRef}
+            progressPercent={scrubPercent}
+            isPlaying={isPlaying}
+            isDragging={isScrubbing}
+            valueNow={displayScrubTime}
+            valueMax={safeDuration}
             onPointerDown={handleScrubPointerDown}
-            className="relative py-2 flex items-center cursor-pointer group"
-          >
-            <div className="w-full h-1.5 glass-track rounded-full relative overflow-visible">
-              <div
-                className={`h-full rounded-full glass-fill relative ${isScrubbing ? '' : 'transition-[width] duration-100 ease-linear'}`}
-                style={{ width: `${scrubPercent}%` }}
-              >
-                <div
-                  style={{ backgroundColor: 'var(--color-accent)' }}
-                  className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full shadow-[0_0_8px_var(--color-accent)] ring-2 ring-white -mr-1.5"
-                />
-              </div>
-            </div>
-          </div>
+            thumbAlwaysVisible
+          />
 
           {/* Accurate Timestamps directly below */}
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums font-mono">

@@ -2,6 +2,7 @@ import React from 'react';
 import { Play, Pause, SkipForward, Heart } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from '../common/ArtistNames';
+import { MarqueeText } from '../common/MarqueeText';
 
 export const MobileMiniPlayer: React.FC = () => {
   const {
@@ -49,32 +50,15 @@ export const MobileMiniPlayer: React.FC = () => {
       </div>
 
       <div className="flex items-center justify-between gap-3">
-        {/* Left: Rounded Square Cover with Sliding Vinyl Disc behind it */}
+        {/* Left: Circular Avatar Cover with gentle spin */}
         <div className="flex items-center gap-3 truncate flex-1 min-w-0">
-          <div className="relative flex items-center shrink-0 pr-3">
-            {/* The Vinyl Disc sliding out from behind the cover */}
+          <div className="relative flex items-center shrink-0">
             <div
-              className={`absolute left-0.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-zinc-950 border-2 transition-all duration-500 ease-out z-0 overflow-hidden ${
-                isPlaying
-                  ? 'translate-x-4 border-[var(--color-accent)] ring-1 ring-white/40'
-                  : 'translate-x-0 border-zinc-800'
+              style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
+              className={`relative z-10 w-11 h-11 rounded-full overflow-hidden shadow-lg border-2 bg-zinc-900 shrink-0 animate-spin-slow transition-colors ${
+                isPlaying ? 'border-[var(--color-accent)]' : 'border-white/20'
               }`}
             >
-              <div
-                style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
-                className="w-full h-full rounded-full flex items-center justify-center animate-spin-slow relative"
-              >
-                <div className="absolute inset-0 rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,rgba(255,255,255,0.45)_90deg,transparent_180deg,rgba(255,255,255,0.45)_270deg,transparent_360deg)] pointer-events-none opacity-80" />
-                <div className="absolute inset-0.5 rounded-full border border-white/60 pointer-events-none" />
-                <div className="absolute inset-1.5 rounded-full border border-zinc-700" />
-                <div className="w-3.5 h-3.5 rounded-full accent-glow-btn border border-white/60 flex items-center justify-center">
-                  <div className="w-1 h-1 rounded-full bg-zinc-950" />
-                </div>
-              </div>
-            </div>
-
-            {/* Front Cover Image with rounded 4 corners */}
-            <div className="relative z-10 w-11 h-11 rounded-lg overflow-hidden shadow-lg border border-white/15 bg-zinc-900 shrink-0">
               {currentSong.coverImage && (
                 <img
                   src={currentSong.coverImage}
@@ -92,9 +76,12 @@ export const MobileMiniPlayer: React.FC = () => {
             </div>
           </div>
 
-          {/* Song title and artist */}
-          <div className="truncate min-w-0">
-            <p className="font-display text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate leading-tight">{currentSong.title}</p>
+          {/* Song title (with marquee if long) and artist */}
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <MarqueeText
+              text={currentSong.title}
+              className="font-display text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-tight"
+            />
             <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
               <ArtistNames
                 artists={currentSong.artists}
