@@ -335,6 +335,7 @@ h1, h2, h3, .font-display {
   .animate-soundwave-3,
   .animate-soundwave-4,
   .wavy-progress-svg,
+  .wavy-progress-svg-relaxed,
   .marquee-loop-track {
     animation: none !important;
   }
@@ -379,6 +380,20 @@ h1, h2, h3, .font-display {
 
 .wavy-progress-svg {
   animation: wavyBarSlide 1.1s linear infinite;
+  will-change: transform;
+}
+
+@keyframes wavyBarSlideRelaxed {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-56px);
+  }
+}
+
+.wavy-progress-svg-relaxed {
+  animation: wavyBarSlideRelaxed 2.2s linear infinite;
   will-change: transform;
 }
 

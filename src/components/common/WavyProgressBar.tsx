@@ -11,17 +11,31 @@ interface WavyProgressBarProps {
   gradientColors?: [string, string, string];
   thumbClassName?: string;
   thumbAlwaysVisible?: boolean;
+  variant?: 'compact' | 'relaxed';
 }
 
-// Precompute 80 seamless sine-wave periods (24px each = 1920px wide)
-const WAVE_PERIOD = 24;
-const WAVE_PERIODS_COUNT = 80;
-const WAVE_WIDTH = WAVE_PERIOD * WAVE_PERIODS_COUNT;
-const WAVE_PATH = (() => {
+// Compact wave (Mobile): 24px period, 80 periods = 1920px wide
+const COMPACT_PERIOD = 24;
+const COMPACT_COUNT = 80;
+const COMPACT_WIDTH = COMPACT_PERIOD * COMPACT_COUNT;
+const COMPACT_PATH = (() => {
   const parts: string[] = ['M 0 8'];
-  for (let i = 0; i < WAVE_PERIODS_COUNT; i++) {
-    const x0 = i * WAVE_PERIOD;
+  for (let i = 0; i < COMPACT_COUNT; i++) {
+    const x0 = i * COMPACT_PERIOD;
     parts.push(`Q ${x0 + 6} 2.5, ${x0 + 12} 8 T ${x0 + 24} 8`);
+  }
+  return parts.join(' ');
+})();
+
+// Relaxed wave (PC): wider 56px period & gentler amplitude so it looks spaced out and smooth
+const RELAXED_PERIOD = 56;
+const RELAXED_COUNT = 36;
+const RELAXED_WIDTH = RELAXED_PERIOD * RELAXED_COUNT;
+const RELAXED_PATH = (() => {
+  const parts: string[] = ['M 0 8'];
+  for (let i = 0; i < RELAXED_COUNT; i++) {
+    const x0 = i * RELAXED_PERIOD;
+    parts.push(`Q ${x0 + 14} 4.5, ${x0 + 28} 8 T ${x0 + 56} 8`);
   }
   return parts.join(' ');
 })();
@@ -37,9 +51,13 @@ export const WavyProgressBar: React.FC<WavyProgressBarProps> = ({
   gradientColors,
   thumbClassName = '',
   thumbAlwaysVisible = false,
+  variant = 'compact',
 }) => {
   const gradId = useId().replace(/:/g, '');
   const clampedPct = Math.min(100, Math.max(0, progressPercent));
+  const isRelaxed = variant === 'relaxed';
+  const waveWidth = isRelaxed ? RELAXED_WIDTH : COMPACT_WIDTH;
+  const wavePath = isRelaxed ? RELAXED_PATH : COMPACT_PATH;
 
   return (
     <div
@@ -76,10 +94,12 @@ export const WavyProgressBar: React.FC<WavyProgressBarProps> = ({
           }}
         >
           <svg
-            width={WAVE_WIDTH}
+            width={waveWidth}
             height={16}
-            viewBox={`0 0 ${WAVE_WIDTH} 16`}
-            className="shrink-0 block wavy-progress-svg"
+            viewBox={`0 0 ${waveWidth} 16`}
+            className={`shrink-0 block ${
+              isRelaxed ? 'wavy-progress-svg-relaxed' : 'wavy-progress-svg'
+            }`}
             style={{
               animationPlayState: isPlaying ? 'running' : 'paused',
             }}
@@ -109,7 +129,7 @@ export const WavyProgressBar: React.FC<WavyProgressBarProps> = ({
               }}
             >
               <path
-                d={WAVE_PATH}
+                d={wavePath}
                 fill="none"
                 stroke={`url(#${gradId})`}
                 strokeWidth="3"

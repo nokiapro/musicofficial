@@ -282,6 +282,7 @@ export const DesktopPlayerBar: React.FC = () => {
             valueNow={displayProgressTime}
             valueMax={safeDuration}
             onPointerDown={handleProgressPointerDown}
+            variant="relaxed"
           />
           <span className="text-[11px] font-medium text-white/65 font-mono tabular-nums select-none min-w-[38px] text-left">
             {formatTime(safeDuration)}

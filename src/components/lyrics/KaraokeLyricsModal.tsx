@@ -350,6 +350,7 @@ export const KaraokeLyricsModal: React.FC = () => {
               onPointerDown={handleScrubPointerDown}
               gradientColors={['#10b981', '#14b8a6', '#ec4899']}
               thumbClassName="ring-2 ring-emerald-400 shadow-[0_0_8px_rgba(236,72,153,0.8)]"
+              variant="relaxed"
             />
 
             <span className="text-xs font-mono font-bold text-white/80 tabular-nums shrink-0 select-none">

@@ -82,6 +82,7 @@ interface MemberRecord {
   likedSongIds?: string[];
   likedAlbumIds?: string[];
   blockedSongIds?: string[];
+  followedArtists?: string[];
   usedVoucherCodes?: string[];
   theme?: string;
   crossfadeDuration?: number;
@@ -111,6 +112,7 @@ interface UserContext {
   likedSongIds: string[];
   likedAlbumIds: string[];
   blockedSongIds: string[];
+  followedArtists: string[];
   usedVoucherCodes: string[];
   theme: string;
   crossfadeDuration: number;
@@ -421,6 +423,7 @@ async function loadOrInitUserContext(
       likedSongIds: [],
       likedAlbumIds: [],
       blockedSongIds: [],
+      followedArtists: [],
       usedVoucherCodes: [],
       role: isPrimaryAdmin ? 'admin' : 'user',
       createdAt: new Date().toLocaleDateString('vi-VN'),
@@ -453,6 +456,15 @@ async function loadOrInitUserContext(
     likedSongIds: Array.isArray(member.likedSongIds) ? member.likedSongIds : [],
     likedAlbumIds: Array.isArray(member.likedAlbumIds) ? member.likedAlbumIds : [],
     blockedSongIds: Array.isArray(member.blockedSongIds) ? member.blockedSongIds : [],
+    followedArtists: Array.isArray(member.followedArtists)
+      ? Array.from(
+          new Set(
+            member.followedArtists
+              .map((s) => normalizeArtistKey(s))
+              .filter(Boolean)
+          )
+        )
+      : [],
     usedVoucherCodes: Array.isArray(member.usedVoucherCodes) ? member.usedVoucherCodes : [],
     theme: typeof member.theme === 'string' && member.theme ? member.theme : 'purple',
     crossfadeDuration:
@@ -1869,7 +1881,10 @@ async function startServer() {
         'GET|POST /api/v1/playlists',
         'GET|PATCH|DELETE /api/v1/playlists/:id',
         'GET  /api/v1/albums & /api/v1/albums/:id',
-        'GET  /api/v1/artists & /api/v1/artists/:id',
+        'GET  /api/v1/artists (danh sách ca sĩ ?q=&verified=&following=&page=&limit=)',
+        'GET  /api/v1/artists/detail?name=... (thông tin chi tiết ca sĩ theo tên hoặc id)',
+        'GET  /api/v1/artists/:id & GET /api/v1/artists/:id/songs (chi tiết ca sĩ & bài hát)',
+        'POST /api/v1/artists/:id/follow & GET /api/v1/me/following-artists (theo dõi ca sĩ)',
         'GET  /api/v1/charts',
         'GET  /api/v1/site',
       ],
@@ -2270,6 +2285,7 @@ async function startServer() {
         likedSongIds: user.likedSongIds,
         likedAlbumIds: user.likedAlbumIds,
         blockedSongIds: user.blockedSongIds,
+        followedArtists: user.followedArtists,
         usedVoucherCodes: user.usedVoucherCodes,
         settings: {
           theme: user.theme,
@@ -3514,10 +3530,152 @@ async function startServer() {
     }
   });
 
-  publicRouter.get('/artists', async (req: Request, res: Response) => {
+  async function buildArtistDetailPayload(
+    artist: PublicArtistRecord,
+    allArtists: PublicArtistRecord[],
+    userCtx?: UserContext,
+    includeLinks = false,
+    page = 1,
+    limit = 10
+  ) {
+    const artistMap = buildArtistLookup(allArtists);
+    const [songs, albums] = await Promise.all([
+      getAllSongsForUser(userCtx),
+      getAllAlbumsForUser(userCtx),
+    ]);
+    const artistKey = normalizeArtistKey(artist.name);
+    const catalogArtistSongs = songs
+      .filter((s) => parseArtistNames(s.artists).some((n) => normalizeArtistKey(n) === artistKey))
+      .map((s) => ({
+        ...toCompactSong(s, includeLinks, artistMap),
+        isAlbumTrack: false,
+      }));
+
+    const artistAlbumTracks = albums
+      .flatMap((alb) =>
+        (alb.songs || []).map((t: any) => ({
+          ...t,
+          album: t.album || alb.title,
+          albumId: alb.id,
+          albumTitle: alb.title,
+          isAlbumTrack: true,
+          likesCount: typeof t?.likesCount === 'number' ? t.likesCount : 0,
+          ...resolveArtistsMeta(t.artists, artistMap),
+        }))
+      )
+      .filter((t: any) =>
+        parseArtistNames(t.artists).some((n) => normalizeArtistKey(n) === artistKey)
+      );
+
+    // Unified list of catalog songs + album tracks (deduplicated by id, matching Web UI)
+    const seenSongIds = new Set<string>();
+    const combinedSongs: any[] = [];
+    for (const s of catalogArtistSongs) {
+      if (!seenSongIds.has(s.id)) {
+        seenSongIds.add(s.id);
+        combinedSongs.push(s);
+      }
+    }
+    for (const t of artistAlbumTracks) {
+      if (!seenSongIds.has(t.id)) {
+        seenSongIds.add(t.id);
+        combinedSongs.push(t);
+      }
+    }
+
+    const totalPlays = combinedSongs.reduce(
+      (sum, item) => sum + (Number(item?.playCount) || 0),
+      0
+    );
+    const totalLikes = combinedSongs.reduce(
+      (sum, item) => sum + (Number(item?.likesCount) || 0),
+      0
+    );
+    const isFollowing = Boolean(
+      userCtx && userCtx.followedArtists.includes(artistKey)
+    );
+    const songsPaged = paginateArray(combinedSongs, page, limit);
+
+    return {
+      songsPaged,
+      data: {
+        ...artist,
+        displayName: artist.name,
+        isVerified: Boolean(artist.isVerified),
+        isFollowing,
+        songCount: combinedSongs.length,
+        totalSongs: combinedSongs.length,
+        totalCatalogSongs: catalogArtistSongs.length,
+        totalAlbumTracks: artistAlbumTracks.length,
+        totalPlays,
+        totalLikes,
+        details: {
+          stageName: artist.name,
+          isVerified: Boolean(artist.isVerified),
+          realName: artist.realName || null,
+          birthDate: artist.birthDate || null,
+          hometown: artist.hometown || null,
+          debutYear: artist.debutYear || null,
+          totalSongs: combinedSongs.length,
+          genres: Array.isArray(artist.genres) ? artist.genres : [],
+          socialLinks: artist.socialLinks || null,
+        },
+        songs: songsPaged.data,
+        albumTracks: artistAlbumTracks,
+      },
+    };
+  }
+
+  function findArtistByIdOrName(
+    artists: PublicArtistRecord[],
+    rawIdentifier?: string | null
+  ): PublicArtistRecord | undefined {
+    if (!rawIdentifier) return undefined;
+    let decoded = String(rawIdentifier).trim();
     try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      // Keep raw string if already decoded or malformed
+    }
+    const targetIdLower = decoded.toLowerCase();
+    const targetKey = normalizeArtistKey(decoded);
+    return artists.find(
+      (a: any) =>
+        String(a?.id || '').toLowerCase() === targetIdLower ||
+        normalizeArtistKey(a?.name) === targetKey
+    );
+  }
+
+  publicRouter.get('/me/following-artists', requireUserAuth, async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const user = req.userContext!;
+      const allArtists = await getAllPublicArtists();
+      const followedSet = new Set(user.followedArtists);
+      const followedList = allArtists
+        .filter((a) => followedSet.has(normalizeArtistKey(a.name)))
+        .map((a) => ({
+          ...a,
+          isVerified: Boolean(a.isVerified),
+          isFollowing: true,
+        }));
+
+      res.json({
+        success: true,
+        total: followedList.length,
+        artistKeys: user.followedArtists,
+        data: followedList,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Lỗi tải danh sách ca sĩ đang theo dõi.' });
+    }
+  });
+
+  publicRouter.get('/artists', async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const user = req.userContext;
       const allArtists = await getAllPublicArtists();
       const verifiedArtistNames = allArtists.filter((a) => a.isVerified).map((a) => a.name);
+      const followedSet = new Set(user?.followedArtists || []);
       let artists = allArtists;
 
       const verifiedFilter = typeof req.query.verified === 'string' ? req.query.verified.trim().toLowerCase() : '';
@@ -3527,16 +3685,29 @@ async function startServer() {
         artists = artists.filter((a) => !a.isVerified);
       }
 
+      const followingFilter = typeof req.query.following === 'string' ? req.query.following.trim().toLowerCase() : '';
+      if (followingFilter === 'true' || followingFilter === '1') {
+        artists = artists.filter((a) => followedSet.has(normalizeArtistKey(a.name)));
+      }
+
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
       if (q) {
         artists = artists.filter(
           (a: any) =>
             String(a?.name || '').toLowerCase().includes(q) ||
-            String(a?.realName || '').toLowerCase().includes(q)
+            String(a?.realName || '').toLowerCase().includes(q) ||
+            String(a?.hometown || '').toLowerCase().includes(q) ||
+            (Array.isArray(a?.genres) && a.genres.some((g: any) => String(g || '').toLowerCase().includes(q)))
         );
       }
       const { page, limit } = parsePaginationParams(req.query, 10, 100);
       const paged = paginateArray(artists, page, limit);
+      const enrichedData = paged.data.map((a) => ({
+        ...a,
+        displayName: a.name,
+        isVerified: Boolean(a.isVerified),
+        isFollowing: followedSet.has(normalizeArtistKey(a.name)),
+      }));
 
       res.json({
         success: true,
@@ -3547,68 +3718,185 @@ async function startServer() {
         hasMore: paged.meta.hasMore,
         nextPage: paged.meta.nextPage,
         verifiedArtistNames,
+        followedArtistKeys: user?.followedArtists || [],
         pagination: paged.meta,
-        data: paged.data,
+        data: enrichedData,
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi tải danh sách nghệ sĩ' });
     }
   });
 
-  publicRouter.get('/artists/:id', async (req: AuthenticatedApiRequest, res: Response) => {
+  // Safe query-based Artist Detail endpoint for mobile (handles spaces, accents, slashes cleanly)
+  publicRouter.get('/artists/detail', async (req: AuthenticatedApiRequest, res: Response) => {
     try {
-      const artists = await getAllPublicArtists();
-      const rawParam = decodeURIComponent(req.params.id);
-      const targetIdLower = rawParam.toLowerCase();
-      const targetKey = normalizeArtistKey(rawParam);
-      const artist = artists.find(
-        (a: any) =>
-          String(a?.id || '').toLowerCase() === targetIdLower ||
-          normalizeArtistKey(a?.name) === targetKey
-      );
+      const lookup =
+        (typeof req.query.id === 'string' && req.query.id.trim()) ||
+        (typeof req.query.name === 'string' && req.query.name.trim()) ||
+        '';
+      if (!lookup) {
+        res.status(400).json({
+          success: false,
+          error: 'Vui lòng truyền tham số ?name=... hoặc ?id=... để lấy thông tin ca sĩ.',
+        });
+        return;
+      }
+
+      const allArtists = await getAllPublicArtists();
+      const artist = findArtistByIdOrName(allArtists, lookup);
       if (!artist) {
         res.status(404).json({ success: false, error: 'Không tìm thấy nghệ sĩ.' });
         return;
       }
-      const artistMap = buildArtistLookup(artists);
+
       const includeLinks = req.query.includeLinks === '1' || req.query.includeLinks === 'true';
       const { page, limit } = parsePaginationParams(req.query, 10, 200);
-      const [songs, albums] = await Promise.all([
-        getAllSongsForUser(req.userContext),
-        getAllAlbumsForUser(req.userContext),
-      ]);
-      const artistKey = normalizeArtistKey(artist.name);
-      const artistSongs = songs
-        .filter((s) => parseArtistNames(s.artists).some((n) => normalizeArtistKey(n) === artistKey))
-        .map((s) => toCompactSong(s, includeLinks, artistMap));
-      const artistAlbumTracks = albums
-        .flatMap((alb) =>
-          (alb.songs || []).map((t: any) => ({
-            ...t,
-            albumTitle: alb.title,
-            ...resolveArtistsMeta(t.artists, artistMap),
-          }))
-        )
-        .filter((t: any) => parseArtistNames(t.artists).some((n) => normalizeArtistKey(n) === artistKey));
-      const songsPaged = paginateArray(artistSongs, page, limit);
+      const result = await buildArtistDetailPayload(
+        artist,
+        allArtists,
+        req.userContext,
+        includeLinks,
+        page,
+        limit
+      );
 
       res.json({
         success: true,
-        total: songsPaged.meta.total,
-        page: songsPaged.meta.page,
-        limit: songsPaged.meta.limit,
-        totalPages: songsPaged.meta.totalPages,
-        hasMore: songsPaged.meta.hasMore,
-        nextPage: songsPaged.meta.nextPage,
-        pagination: songsPaged.meta,
-        data: {
-          ...artist,
-          isVerified: Boolean(artist.isVerified),
-          totalSongs: artistSongs.length,
-          totalAlbumTracks: artistAlbumTracks.length,
-          songs: songsPaged.data,
-          albumTracks: artistAlbumTracks,
+        total: result.songsPaged.meta.total,
+        page: result.songsPaged.meta.page,
+        limit: result.songsPaged.meta.limit,
+        totalPages: result.songsPaged.meta.totalPages,
+        hasMore: result.songsPaged.meta.hasMore,
+        nextPage: result.songsPaged.meta.nextPage,
+        pagination: result.songsPaged.meta,
+        data: result.data,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Lỗi tải thông tin ca sĩ' });
+    }
+  });
+
+  publicRouter.get('/artists/:id/songs', async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const allArtists = await getAllPublicArtists();
+      const artist = findArtistByIdOrName(allArtists, req.params.id);
+      if (!artist) {
+        res.status(404).json({ success: false, error: 'Không tìm thấy nghệ sĩ.' });
+        return;
+      }
+
+      const includeLinks = req.query.includeLinks === '1' || req.query.includeLinks === 'true';
+      const { page, limit } = parsePaginationParams(req.query, 10, 200);
+      const result = await buildArtistDetailPayload(
+        artist,
+        allArtists,
+        req.userContext,
+        includeLinks,
+        page,
+        limit
+      );
+
+      res.json({
+        success: true,
+        artist: {
+          id: result.data.id,
+          name: result.data.name,
+          avatarUrl: result.data.avatarUrl,
+          isVerified: result.data.isVerified,
+          isFollowing: result.data.isFollowing,
+          totalSongs: result.data.totalSongs,
         },
+        total: result.songsPaged.meta.total,
+        page: result.songsPaged.meta.page,
+        limit: result.songsPaged.meta.limit,
+        totalPages: result.songsPaged.meta.totalPages,
+        hasMore: result.songsPaged.meta.hasMore,
+        nextPage: result.songsPaged.meta.nextPage,
+        pagination: result.songsPaged.meta,
+        data: result.data.songs,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Lỗi tải bài hát của nghệ sĩ' });
+    }
+  });
+
+  publicRouter.post('/artists/:id/follow', requireUserAuth, async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const user = req.userContext!;
+      const allArtists = await getAllPublicArtists();
+      const rawParam = req.params.id || (typeof req.body?.artistName === 'string' ? req.body.artistName : '');
+      const foundArtist = findArtistByIdOrName(allArtists, rawParam);
+      const artistName = foundArtist?.name || String(req.body?.artistName || decodeURIComponent(req.params.id || '')).trim();
+      const artistKey = normalizeArtistKey(artistName);
+
+      if (!artistKey) {
+        res.status(400).json({ success: false, error: 'Tên hoặc ID ca sĩ không hợp lệ.' });
+        return;
+      }
+
+      const currentSet = new Set(user.followedArtists);
+      const shouldFollow =
+        typeof req.body?.follow === 'boolean' ? req.body.follow : !currentSet.has(artistKey);
+      if (shouldFollow) currentSet.add(artistKey);
+      else currentSet.delete(artistKey);
+
+      const nextFollowed = Array.from(currentSet);
+      const savedMember = await writeRtdbJson(
+        `members/${user.uid}`,
+        { followedArtists: nextFollowed },
+        user.idToken,
+        'PATCH'
+      );
+      await writeRtdbJson(
+        `users/${user.uid}/followed_artists`,
+        { followedArtists: nextFollowed, updatedAt: Date.now() },
+        user.idToken,
+        'PUT'
+      );
+
+      res.json({
+        success: savedMember,
+        artistId: foundArtist?.id || makeAutoArtistId(artistName),
+        artistName,
+        artistKey,
+        isFollowing: shouldFollow,
+        followedArtists: nextFollowed,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Lỗi cập nhật theo dõi ca sĩ' });
+    }
+  });
+
+  publicRouter.get('/artists/:id', async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const allArtists = await getAllPublicArtists();
+      const artist = findArtistByIdOrName(allArtists, req.params.id);
+      if (!artist) {
+        res.status(404).json({ success: false, error: 'Không tìm thấy nghệ sĩ.' });
+        return;
+      }
+
+      const includeLinks = req.query.includeLinks === '1' || req.query.includeLinks === 'true';
+      const { page, limit } = parsePaginationParams(req.query, 10, 200);
+      const result = await buildArtistDetailPayload(
+        artist,
+        allArtists,
+        req.userContext,
+        includeLinks,
+        page,
+        limit
+      );
+
+      res.json({
+        success: true,
+        total: result.songsPaged.meta.total,
+        page: result.songsPaged.meta.page,
+        limit: result.songsPaged.meta.limit,
+        totalPages: result.songsPaged.meta.totalPages,
+        hasMore: result.songsPaged.meta.hasMore,
+        nextPage: result.songsPaged.meta.nextPage,
+        pagination: result.songsPaged.meta,
+        data: result.data,
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Lỗi tải thông tin nghệ sĩ' });

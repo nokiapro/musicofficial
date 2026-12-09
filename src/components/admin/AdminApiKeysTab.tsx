@@ -46,6 +46,8 @@ const TEST_ENDPOINTS = [
   { label: 'Voucher đang hoạt động (/api/v1/vouchers)', path: '/api/v1/vouchers' },
   { label: 'Album nhạc hay (/api/v1/albums?page=1&limit=10)', path: '/api/v1/albums?page=1&limit=10' },
   { label: 'Ca sĩ & Tiểu sử (/api/v1/artists?page=1&limit=10)', path: '/api/v1/artists?page=1&limit=10' },
+  { label: 'Chi tiết Ca sĩ XuanKen (/api/v1/artists/detail?name=XuanKen)', path: '/api/v1/artists/detail?name=XuanKen' },
+  { label: 'Ca sĩ đang theo dõi (/api/v1/me/following-artists)', path: '/api/v1/me/following-artists' },
   { label: 'Bảng xếp hạng tuần & tổng (/api/v1/charts?page=1&limit=10)', path: '/api/v1/charts?page=1&limit=10' },
   { label: 'Thông tin hệ thống (/api/v1/info)', path: '/api/v1/info' },
 ];
@@ -933,12 +935,28 @@ Body:    { "voucherCode": "XUANKEN50" } // Tùy chọn`}
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">5. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
+              <p className="text-white/70 font-bold">5. API Thông Tin Ca Sĩ &amp; Theo Dõi cho App Mobile:</p>
+              <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-pink-200 overflow-x-auto leading-relaxed">
+{`// Lấy danh sách ca sĩ (hỗ trợ tìm kiếm ?q=, lọc ?verified=true, ?following=true):
+GET ${originUrl}/api/v1/artists?page=1&limit=10
+
+// Lấy chi tiết thông tin ca sĩ (tiểu sử, quê quán, ngày sinh, thành tích, isFollowing, bài hát):
+GET ${originUrl}/api/v1/artists/detail?name=XuanKen&page=1&limit=10
+// hoặc GET ${originUrl}/api/v1/artists/:idOrName & GET ${originUrl}/api/v1/artists/:idOrName/songs
+
+// Bật/tắt Theo dõi ca sĩ & xem danh sách ca sĩ đang theo dõi:
+POST ${originUrl}/api/v1/artists/:idOrName/follow   { "follow": true } // cần x-user-token
+GET  ${originUrl}/api/v1/me/following-artists`}
+              </pre>
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-white/70 font-bold">6. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
               <ul className="space-y-1 text-[11px] text-white/65 font-mono bg-black/30 p-3 rounded-xl border border-white/10 max-h-56 overflow-y-auto">
                 <li>• GET  /api/v1/home?page=1&amp;limit=10 &amp; /api/v1/search?q=...&amp;page=1&amp;limit=10</li>
                 <li>• POST /api/v1/auth/login | /auth/refresh</li>
                 <li>• GET|PATCH /api/v1/me &amp; GET|PATCH /api/v1/me/settings</li>
-                <li>• POST /api/v1/me/likes (song &amp; album) | /me/album-likes</li>
+                <li>• POST /api/v1/me/likes (song &amp; album) | /me/album-likes | GET /me/following-artists</li>
                 <li>• GET|POST /api/v1/me/blocks &amp; DELETE /api/v1/me/blocks/:songId</li>
                 <li>• GET  /api/v1/songs?page=1&amp;limit=10 | /songs/:id | /songs/:id/stream | /songs/:id/download</li>
                 <li>• GET  /api/v1/stream/:id (Proxy Range có chữ ký HMAC)</li>
@@ -946,7 +964,9 @@ Body:    { "voucherCode": "XUANKEN50" } // Tùy chọn`}
                 <li>• POST /api/v1/songs/:id/purchase &amp; GET|POST /api/v1/purchases?page=1&amp;limit=10</li>
                 <li>• GET  /api/v1/vouchers &amp; /vouchers/validate?code=...&amp;songId=...</li>
                 <li>• GET|POST /api/v1/playlists?page=1&amp;limit=10 &amp; GET|PATCH|DELETE /api/v1/playlists/:id?page=1&amp;limit=10</li>
-                <li>• GET  /api/v1/albums?page=1&amp;limit=10 | /albums/:id?page=1&amp;limit=10 | /artists?verified=true | /artists/:id | /charts | /site</li>
+                <li>• GET  /api/v1/albums?page=1&amp;limit=10 | /albums/:id?page=1&amp;limit=10</li>
+                <li>• GET  /api/v1/artists | /artists/detail?name=... | /artists/:id | /artists/:id/songs | POST /artists/:id/follow</li>
+                <li>• GET  /api/v1/charts | /api/v1/site</li>
               </ul>
             </div>
           </div>
