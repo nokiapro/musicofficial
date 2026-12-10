@@ -96,6 +96,7 @@ export const MobileAppLayout: React.FC = () => {
     exclusiveAlbums,
     playAlbumTrack,
     playCustomPool,
+    playSongFromPool,
     isMobileFullPlayerOpen,
     selectedArtistName,
   } = useMusic();
@@ -386,9 +387,12 @@ export const MobileAppLayout: React.FC = () => {
                         if (found) playAlbumTrack(song as any, found);
                         else playSong(song);
                       } else {
-                        setPlaybackSource('Danh sách bài hát');
-                        if (isCurrent) togglePlay();
-                        else playSong(song);
+                        if (isCurrent) {
+                          setPlaybackSource('Danh sách bài hát');
+                          togglePlay();
+                        } else {
+                          playSongFromPool(song, sortedDiscoverSongs, 'Danh sách bài hát');
+                        }
                       }
                     }}
                     style={

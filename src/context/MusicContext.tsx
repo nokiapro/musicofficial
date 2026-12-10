@@ -70,6 +70,7 @@ interface MusicContextType {
   userBalance: number;
 
   playSong: (song: Song, formatOverride?: 'MP3' | 'WAV') => void;
+  playSongFromPool: (song: Song, poolList: Song[], sourceName: string) => void;
   togglePlay: () => void;
   seekTo: (seconds: number) => void;
   nextSong: () => void;
@@ -482,7 +483,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [volume, setVolumeState] = useState<number>(1.0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isShuffle, setIsShuffle] = useState<boolean>(false);
-  const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
   const [queue, setQueue] = useState<Song[]>([]);
   const [history, setHistory] = useState<Song[]>([]);
   const [likedSongIds, setLikedSongIds] = useState<string[]>([]);
@@ -997,6 +998,12 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const activePoolModeRef = useRef<'catalog' | 'album' | 'playlist'>('catalog');
   const exclusiveAlbumsRef = useRef<ExclusiveAlbum[]>(exclusiveAlbums);
   const handleSongEndRef = useRef<() => void>(() => {});
+  const nextSongRef = useRef<() => void>(() => {});
+  const prevSongRef = useRef<() => void>(() => {});
+  const seekToRef = useRef<(seconds: number) => void>(() => {});
+  const consecutiveAudioErrorsRef = useRef<number>(0);
+  const preloadedUrlRef = useRef<string | null>(null);
+  const sleepTimerEndAtRef = useRef<number | null>(null);
 
   useEffect(() => { repeatModeRef.current = repeatMode; }, [repeatMode]);
   useEffect(() => { isShuffleRef.current = isShuffle; }, [isShuffle]);
@@ -1742,17 +1749,32 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ),
   ];
 
-  // Screen WakeLock & Background Playback Recovery (Requirement 1)
+  // Screen WakeLock, SleepTimer Wall-Clock Sync & Background Playback Recovery
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
+        if (sleepTimerEndAtRef.current !== null) {
+          const rem = Math.ceil((sleepTimerEndAtRef.current - Date.now()) / 1000);
+          if (rem <= 0) {
+            sleepTimerEndAtRef.current = null;
+            audioEngine.pause();
+            setIsPlaying(false);
+            setSleepTimerMinutes(null);
+            setSleepTimerRemainingSeconds(null);
+            return;
+          }
+          setSleepTimerRemainingSeconds(rem);
+        }
+
         const realTime = audioEngine.getCurrentTime();
         if (realTime >= 0) {
           setCurrentTime(realTime);
         }
         if (isPlaying) {
           audioEngine.acquireWakeLock();
-          if (audioEngine.isAudioPaused()) {
+          if (audioEngine.isEnded()) {
+            handleSongEndRef.current();
+          } else if (audioEngine.isAudioPaused()) {
             audioEngine.resume().catch(() => {});
           }
         }
@@ -1788,10 +1810,60 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [isPlaying, currentSong?.id, preferredAudioFormat, songFormatMap, purchasedSongIds]);
 
-  // Playback timer & 60-second Demo cutoff
+  const preloadNextTrack = () => {
+    const currentItem = currentSongRef.current;
+    if (!currentItem) return;
+    if (repeatModeRef.current === 'one') return;
+
+    const blocked = blockedSongIdsRef.current;
+    let candidate: Song | undefined;
+
+    const unblockedQueue = queueRef.current.filter((s) => !blocked.includes(s.id));
+    if (!isShuffleRef.current && unblockedQueue.length > 0) {
+      candidate = unblockedQueue[0];
+    } else {
+      const poolSource =
+        activePlaylistSongsRef.current.length > 0 ? activePlaylistSongsRef.current : songsRef.current;
+      const activePool = poolSource.filter((s) => !blocked.includes(s.id));
+      const idx = activePool.findIndex((s) => s.id === currentItem.id);
+      if (idx !== -1 && idx + 1 < activePool.length) {
+        candidate = activePool[idx + 1];
+      } else if (repeatModeRef.current === 'all' && activePool.length > 0) {
+        candidate = activePool[0];
+      }
+    }
+
+    if (!candidate || candidate.id === currentItem.id) return;
+    const activePurchased = isSongPurchased(candidate.id);
+    const fmt = songFormatMap[candidate.id] || preferredAudioFormat;
+    const nextUrl = resolveAudioUrl(candidate, fmt, activePurchased);
+    if (nextUrl && preloadedUrlRef.current !== nextUrl) {
+      preloadedUrlRef.current = nextUrl;
+      audioEngine.preloadUrl(nextUrl);
+    }
+  };
+
+  // Playback timer, SleepTimer wall-clock safety, Next-track preload & 60-second Demo cutoff
   useEffect(() => {
     if (isPlaying && currentSong) {
+      let lastHiddenSyncAt = 0;
+
       timerRef.current = window.setInterval(() => {
+        // Wall-clock safety check for Sleep Timer even if OS throttled timers
+        if (sleepTimerEndAtRef.current !== null && Date.now() >= sleepTimerEndAtRef.current) {
+          sleepTimerEndAtRef.current = null;
+          audioEngine.pause();
+          setIsPlaying(false);
+          setSleepTimerMinutes(null);
+          setSleepTimerRemainingSeconds(null);
+          return;
+        }
+
+        if (audioEngine.isEnded()) {
+          handleSongEndRef.current();
+          return;
+        }
+
         const audioEngineTime = audioEngine.getCurrentTime();
         const isAudioPaused = audioEngine.isAudioPaused();
 
@@ -1803,8 +1875,11 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const purchased = isSongPurchased(currentSong.id);
         const nextTime = audioEngineTime >= 0 ? audioEngineTime : 0;
 
-        // Requirement 2 & 6: Demo 60s limitation - at yellow dot, pop up buy song modal
-        // NEVER cut off album tracks (album tracks are 100% free for everyone)
+        if (nextTime >= 3 && consecutiveAudioErrorsRef.current > 0) {
+          consecutiveAudioErrorsRef.current = 0;
+        }
+
+        // Demo 60s limitation - at yellow dot, pop up buy song modal (never cut off album tracks)
         if (!currentSong.isAlbumTrack && !purchased && nextTime >= 60) {
           audioEngine.pause();
           setIsPlaying(false);
@@ -1815,15 +1890,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return;
         }
 
-        // Requirement 9: Only end song when audio has actually ended!
-        if (audioEngine.isEnded()) {
-          handleSongEndRef.current();
-          return;
+        // Warm up next song HTTP cache ~18s before current track ends to avoid mobile transition stalls
+        if (duration > 20 && duration - nextTime <= 18) {
+          preloadNextTrack();
         }
 
         audioEngine.updatePositionState(nextTime, duration, playbackRate);
 
-        // Requirement 8: Phải nghe đủ 5 giây trở lên mới tính là 1 lượt nghe
+        // Phải nghe đủ 5 giây trở lên mới tính là 1 lượt nghe
         const minSeconds = siteSettings?.minListenDurationSeconds ?? 5;
         if (!hasCountedPlayRef.current && nextTime >= minSeconds && currentSong) {
           hasCountedPlayRef.current = true;
@@ -1886,8 +1960,13 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
         }
 
-        setCurrentTime(nextTime);
-      }, 100);
+        // Lighten React re-renders when screen is locked / tab is hidden to prevent OS battery kill
+        const now = Date.now();
+        if (!document.hidden || now - lastHiddenSyncAt >= 1000) {
+          lastHiddenSyncAt = now;
+          setCurrentTime(nextTime);
+        }
+      }, 200);
     } else {
       audioEngine.pause();
       if (timerRef.current !== null) {
@@ -1905,15 +1984,35 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     handleSongEndRef.current = handleSongEnd;
+    nextSongRef.current = nextSong;
+    prevSongRef.current = prevSong;
+    seekToRef.current = seekTo;
   });
 
-  // Register AudioEngine ended listener to seamlessly play next/repeat track
+  // Register AudioEngine ended & error listeners to seamlessly play next track and recover from network errors
   useEffect(() => {
     audioEngine.setOnEnded(() => {
       handleSongEndRef.current();
     });
+    audioEngine.setOnError(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+      }
+      consecutiveAudioErrorsRef.current += 1;
+      if (consecutiveAudioErrorsRef.current < 3) {
+        window.setTimeout(() => {
+          if (audioEngine.isEnginePlaying()) {
+            nextSongRef.current();
+          }
+        }, 650);
+      } else {
+        consecutiveAudioErrorsRef.current = 0;
+        setIsPlaying(false);
+      }
+    });
     return () => {
       audioEngine.setOnEnded(null);
+      audioEngine.setOnError(null);
     };
   }, []);
 
@@ -2767,41 +2866,53 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [theme]);
 
   const setSleepTimer = (minutes: number | null) => {
-    setSleepTimerMinutes(minutes);
-    if (minutes === null) {
+    if (minutes === null || minutes <= 0) {
+      sleepTimerEndAtRef.current = null;
+      setSleepTimerMinutes(null);
       setSleepTimerRemainingSeconds(null);
     } else {
-      setSleepTimerRemainingSeconds(minutes * 60);
+      const totalSecs = minutes * 60;
+      sleepTimerEndAtRef.current = Date.now() + totalSecs * 1000;
+      setSleepTimerMinutes(minutes);
+      setSleepTimerRemainingSeconds(totalSecs);
     }
   };
 
   const setSleepTimerSeconds = (seconds: number | null) => {
     if (seconds === null || seconds <= 0) {
+      sleepTimerEndAtRef.current = null;
       setSleepTimerMinutes(null);
       setSleepTimerRemainingSeconds(null);
     } else {
+      sleepTimerEndAtRef.current = Date.now() + seconds * 1000;
       setSleepTimerMinutes(Math.ceil(seconds / 60));
       setSleepTimerRemainingSeconds(seconds);
     }
   };
 
-  // Active countdown timer effect for Sleep Timer
+  // Active wall-clock countdown timer effect for Sleep Timer (immune to mobile OS timer throttling)
+  const isSleepTimerActive = sleepTimerRemainingSeconds !== null && sleepTimerRemainingSeconds > 0;
   useEffect(() => {
-    if (sleepTimerRemainingSeconds !== null && sleepTimerRemainingSeconds > 0) {
-      const interval = window.setInterval(() => {
-        setSleepTimerRemainingSeconds((prev) => {
-          if (prev === null || prev <= 1) {
-            audioEngine.pause();
-            setIsPlaying(false);
-            setSleepTimerMinutes(null);
-            return null;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-      return () => clearInterval(interval);
-    }
-  }, [sleepTimerRemainingSeconds !== null && sleepTimerRemainingSeconds > 0]);
+    if (!isSleepTimerActive) return;
+
+    const tick = () => {
+      const endAt = sleepTimerEndAtRef.current;
+      if (endAt === null) return;
+      const remaining = Math.ceil((endAt - Date.now()) / 1000);
+      if (remaining <= 0) {
+        sleepTimerEndAtRef.current = null;
+        audioEngine.pause();
+        setIsPlaying(false);
+        setSleepTimerMinutes(null);
+        setSleepTimerRemainingSeconds(null);
+      } else {
+        setSleepTimerRemainingSeconds(remaining);
+      }
+    };
+
+    const interval = window.setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [isSleepTimerActive]);
 
   const addToQueue = (song: Song) => {
     setQueue((prev) => (prev.some((s) => s.id === song.id) ? prev : [...prev, song]));
@@ -3327,14 +3438,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
 
-  // 1. Media Session API for Lockscreen and System Controls
+  // 1. Media Session API for Lockscreen and System Controls (always bound to fresh refs)
   useEffect(() => {
     audioEngine.updateMediaSession(currentSong, isPlaying, {
-      onPlay: () => setIsPlaying(true),
-      onPause: () => setIsPlaying(false),
-      onPrev: prevSong,
-      onNext: nextSong,
-      onSeek: seekTo,
+      onPlay: () => {
+        setIsPlaying(true);
+        audioEngine.resume().catch(() => {});
+      },
+      onPause: () => {
+        setIsPlaying(false);
+        audioEngine.pause();
+      },
+      onPrev: () => prevSongRef.current(),
+      onNext: () => nextSongRef.current(),
+      onSeek: (secs: number) => seekToRef.current(secs),
     });
   }, [currentSong, isPlaying]);
 
@@ -3538,6 +3655,33 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     playSong(target);
+  };
+
+  const playSongFromPool = (song: Song, poolList: Song[], sourceName: string) => {
+    const blocked = blockedSongIdsRef.current;
+    const unblocked = poolList.filter((s) => !blocked.includes(s.id));
+    if (unblocked.length === 0) {
+      playSong(song);
+      return;
+    }
+
+    setPlaybackSource(sourceName);
+    activePoolModeRef.current = 'playlist';
+    recentPlayedIdsRef.current = [];
+    setActivePlaylistSongs(unblocked);
+    activePlaylistSongsRef.current = unblocked;
+
+    if (isShuffleRef.current) {
+      const remaining = unblocked.filter((s) => s.id !== song.id);
+      setQueue([...remaining].sort(() => Math.random() - 0.5));
+    } else {
+      const idx = unblocked.findIndex((s) => s.id === song.id);
+      const inOrderQueue =
+        idx !== -1 ? [...unblocked.slice(idx + 1), ...unblocked.slice(0, idx)] : unblocked.slice(1);
+      setQueue(inOrderQueue);
+    }
+
+    playSong(song);
   };
 
   const playPlaylist = (playlist: Playlist, mode: 'order' | 'shuffle' = 'order') => {
@@ -4021,6 +4165,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         members,
         userBalance,
         playSong,
+        playSongFromPool,
         togglePlay,
         seekTo,
         nextSong,

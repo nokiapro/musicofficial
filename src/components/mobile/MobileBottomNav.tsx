@@ -112,9 +112,6 @@ export const MobileBottomNav: React.FC = () => {
                 isActive ? `${item.activeColor} ${item.glowColor}` : item.inactiveColor
               }`}
             >
-              {isActive && (
-                <span className={`absolute top-0.5 w-6 h-0.5 rounded-full ${item.dotColor} opacity-90`} />
-              )}
               <span className={`transition-transform duration-200 ${isActive ? 'scale-110' : 'scale-100'}`}>
                 {item.icon}
               </span>
