@@ -310,7 +310,8 @@ export const DesktopChartPage: React.FC = () => {
             const rank = index + 1;
             const isLiked = likedSongIds.includes(song.id);
             const isCurrent = currentSong?.id === song.id;
-            const isPurchased = isSongPurchased(song.id);
+            const isFree = !song.isAlbumTrack && (song.price ?? 0) <= 0;
+            const isPurchased = !isFree && isSongPurchased(song.id);
 
             const rankBadgeStyle =
               rank === 1
@@ -439,7 +440,12 @@ export const DesktopChartPage: React.FC = () => {
 
                 {/* MUA Column */}
                 <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-                  {isPurchased ? (
+                  {isFree ? (
+                    <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[11px] font-bold text-cyan-300 flex items-center justify-center gap-1 shrink-0 whitespace-nowrap">
+                      <CheckCircle className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span className="whitespace-nowrap">Miễn phí</span>
+                    </span>
+                  ) : isPurchased ? (
                     <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300 flex items-center justify-center gap-1 shrink-0 whitespace-nowrap">
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       <span className="whitespace-nowrap">Đã mua</span>

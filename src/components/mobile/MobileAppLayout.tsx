@@ -111,6 +111,8 @@ export const MobileAppLayout: React.FC = () => {
   }, [activeMobileTab, selectedArtistName]);
 
   const [librarySubTab, setLibrarySubTab] = useState<'liked' | 'playlists' | 'purchased'>('liked');
+  const [discoverPricingFilter, setDiscoverPricingFilter] = useState<'all' | 'free' | 'paid'>('all');
+  const [storePricingFilter, setStorePricingFilter] = useState<'all' | 'paid' | 'free' | 'owned'>('all');
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [isCreatingPl, setIsCreatingPl] = useState(false);
   const [activeMenuSongId, setActiveMenuSongId] = useState<string | null>(null);
@@ -133,10 +135,24 @@ export const MobileAppLayout: React.FC = () => {
       )
     : songs;
 
+  const isFreeSong = (s: { price?: number; isAlbumTrack?: boolean }) =>
+    !s.isAlbumTrack && (s.price ?? 0) <= 0;
+
   // Requirement 14: Hiển thị theo vần ABC ở mobile
-  const sortedDiscoverSongs = [...filteredSongs].sort((a, b) =>
+  const allSortedDiscoverSongs = [...filteredSongs].sort((a, b) =>
     a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' })
   );
+
+  const freeDiscoverCount = allSortedDiscoverSongs.filter((s) => isFreeSong(s)).length;
+  const paidDiscoverList = allSortedDiscoverSongs.filter((s) => !isFreeSong(s));
+  const paidDiscoverCount = paidDiscoverList.length;
+
+  const sortedDiscoverSongs =
+    discoverPricingFilter === 'free'
+      ? allSortedDiscoverSongs.filter((s) => isFreeSong(s))
+      : discoverPricingFilter === 'paid'
+      ? paidDiscoverList
+      : allSortedDiscoverSongs;
 
   const handlePlayInOrder = () => {
     const listToPlay = sortedDiscoverSongs.length > 0 ? sortedDiscoverSongs : songs;
@@ -167,25 +183,38 @@ export const MobileAppLayout: React.FC = () => {
     setActiveMenuSongId(songId);
   };
 
-  const totalSongs = sortedDiscoverSongs.length;
-  const purchasedCount = sortedDiscoverSongs.filter((s) => isSongPurchased(s.id)).length;
-  const unpurchasedCount = Math.max(0, totalSongs - purchasedCount);
+  const totalSongs = allSortedDiscoverSongs.length;
+  const purchasedCount = paidDiscoverList.filter((s) => isSongPurchased(s.id)).length;
+  const unpurchasedCount = Math.max(0, paidDiscoverCount - purchasedCount);
 
   // Gộp tất cả bài hát từ catalog và album tuyển chọn (loại bỏ trùng ID) để bài hát đã tim luôn hiển thị trên mọi thiết bị
   const rawMobilePool = allSearchableSongs && allSearchableSongs.length > 0 ? allSearchableSongs : songs;
   const mobileLibraryPool = Array.from(new Map(rawMobilePool.map((s) => [s.id, s])).values());
   const likedSongs = mobileLibraryPool.filter((s) => likedSongIds.includes(s.id));
-  const ownedSongs = songs.filter((s) => isSongPurchased(s.id));
+  const ownedSongs = songs.filter((s) => (s.price ?? 0) > 0 && isSongPurchased(s.id));
+
+  const storeFreeSongs = songs.filter((s) => isFreeSong(s));
+  const storePaidSongs = songs.filter((s) => !isFreeSong(s));
+  const storeFilteredSongs = [...(
+    storePricingFilter === 'free'
+      ? storeFreeSongs
+      : storePricingFilter === 'paid'
+      ? storePaidSongs
+      : storePricingFilter === 'owned'
+      ? ownedSongs
+      : songs
+  )].sort((a, b) => a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' }));
+
   const userPlaylists = playlists.filter((p) => !p.userId || (currentUser && p.userId === currentUser.uid));
   const rankedSongs = [...songs].sort((a, b) => (b.playCount || 0) - (a.playCount || 0));
 
   const discoverPagination = useInfinitePagination(sortedDiscoverSongs, {
     pageSize: 10,
-    resetKey: `mobile-discover-${searchQuery.trim()}`,
+    resetKey: `mobile-discover-${discoverPricingFilter}-${searchQuery.trim()}`,
   });
-  const storePagination = useInfinitePagination(songs, {
+  const storePagination = useInfinitePagination(storeFilteredSongs, {
     pageSize: 10,
-    resetKey: `mobile-store-${activeMobileTab}`,
+    resetKey: `mobile-store-${activeMobileTab}-${storePricingFilter}`,
   });
   const chartPagination = useInfinitePagination(rankedSongs, {
     pageSize: 10,
@@ -278,7 +307,7 @@ export const MobileAppLayout: React.FC = () => {
                   Danh Sách Bài Hát
                 </h1>
                 <p className="text-[11px] text-[var(--text-secondary)] truncate tabular-nums">
-                  Tổng cộng {totalSongs} bài hát · Đã mua: <span className="text-emerald-400 font-bold">{purchasedCount} bài</span> · Chưa mua: <span className="text-amber-400 font-bold">{unpurchasedCount} bài</span>
+                  Tổng {totalSongs} bài · Miễn phí: <span className="text-cyan-400 font-bold">{freeDiscoverCount}</span> · Trả phí: <span className="text-amber-300 font-bold">{paidDiscoverCount}</span> (Đã mua: <span className="text-emerald-400 font-bold">{purchasedCount}</span>)
                 </p>
               </div>
 
@@ -334,6 +363,39 @@ export const MobileAppLayout: React.FC = () => {
               </div>
             </div>
 
+            {/* Filter Miễn phí / Trả phí */}
+            <div className="grid grid-cols-3 p-1 bg-black/30 rounded-2xl border border-white/10 text-[11px] font-bold gap-1">
+              <button
+                onClick={() => setDiscoverPricingFilter('all')}
+                style={discoverPricingFilter === 'all' ? { backgroundColor: 'var(--color-accent)' } : undefined}
+                className={`py-1.5 rounded-xl text-center transition-all cursor-pointer ${
+                  discoverPricingFilter === 'all' ? 'text-white shadow' : 'text-white/60 hover:text-white'
+                }`}
+              >
+                Tất cả ({totalSongs})
+              </button>
+              <button
+                onClick={() => setDiscoverPricingFilter('free')}
+                className={`py-1.5 rounded-xl text-center transition-all cursor-pointer ${
+                  discoverPricingFilter === 'free'
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-cyan-300/80 hover:text-cyan-300'
+                }`}
+              >
+                Miễn phí ({freeDiscoverCount})
+              </button>
+              <button
+                onClick={() => setDiscoverPricingFilter('paid')}
+                className={`py-1.5 rounded-xl text-center transition-all cursor-pointer ${
+                  discoverPricingFilter === 'paid'
+                    ? 'bg-amber-500 text-black shadow'
+                    : 'text-amber-300/80 hover:text-amber-300'
+                }`}
+              >
+                Trả phí ({paidDiscoverCount})
+              </button>
+            </div>
+
             {/* MP3 & WAV Audio Format Switcher */}
             <div className="w-full">
               <div className="grid grid-cols-2 p-1 bg-black/30 rounded-2xl border border-white/10 text-xs shadow-sm w-full">
@@ -374,7 +436,9 @@ export const MobileAppLayout: React.FC = () => {
             <div ref={discoverListRef} className="space-y-2">
               {discoverPagination.visibleItems.map((song, idx) => {
                 const isCurrent = currentSong ? currentSong.id === song.id : false;
-                const isPurchased = isSongPurchased(song.id);
+                const isFree = isFreeSong(song);
+                const isPurchased = !isFree && isSongPurchased(song.id);
+                const hasDownloadAccess = isFree || isPurchased;
                 const isLiked = likedSongIds.includes(song.id);
 
                 return (
@@ -441,12 +505,25 @@ export const MobileAppLayout: React.FC = () => {
                       </div>
 
                       <div className="truncate flex-1 min-w-0">
-                        <p
-                          style={isCurrent ? { color: 'var(--color-accent)' } : undefined}
-                          className={`text-xs font-bold truncate ${isCurrent ? '' : 'text-white'}`}
-                        >
-                          {song.title}
-                        </p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p
+                            style={isCurrent ? { color: 'var(--color-accent)' } : undefined}
+                            className={`text-xs font-bold truncate ${isCurrent ? '' : 'text-white'}`}
+                          >
+                            {song.title}
+                          </p>
+                          {!song.isAlbumTrack && (
+                            isFree ? (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-extrabold text-cyan-300">
+                                Miễn phí
+                              </span>
+                            ) : isPurchased ? (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-extrabold text-emerald-300">
+                                Đã mua
+                              </span>
+                            ) : null
+                          )}
+                        </div>
                         <div className="text-[10px] text-white/60 truncate mt-0.5">
                           <ArtistNames artists={song.artists} linkClassName="text-white/60 hover:text-white transition-colors" />
                         </div>
@@ -552,7 +629,7 @@ export const MobileAppLayout: React.FC = () => {
                             <button
                               onClick={() => {
                                 setActiveMenuSongId(null);
-                                if (isPurchased) {
+                                if (hasDownloadAccess) {
                                   openDownloadModal(song);
                                 } else {
                                   setSongToBuy(song);
@@ -562,7 +639,13 @@ export const MobileAppLayout: React.FC = () => {
                               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left transition-colors cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>{isPurchased ? 'Tải bài hát về máy' : 'Mua & Tải bài hát'}</span>
+                              <span>
+                                {isFree
+                                  ? 'Tải miễn phí về máy'
+                                  : isPurchased
+                                  ? 'Tải bài hát về máy'
+                                  : 'Mua & Tải bài hát'}
+                              </span>
                             </button>
                           </div>
                         </>
@@ -593,10 +676,55 @@ export const MobileAppLayout: React.FC = () => {
       case 'store':
         return (
           <div className="space-y-3 px-3 pb-32 pt-2.5 select-none">
+            {/* Filter pills for Store: Tất cả / Trả phí / Miễn phí / Đã mua */}
+            <div className="flex items-center p-1 bg-black/30 border border-white/10 rounded-xl gap-1 overflow-x-auto no-scrollbar text-[11px] font-bold">
+              <button
+                onClick={() => setStorePricingFilter('all')}
+                style={storePricingFilter === 'all' ? { backgroundColor: 'var(--color-accent)' } : undefined}
+                className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer ${
+                  storePricingFilter === 'all' ? 'text-white shadow' : 'text-white/60 hover:text-white'
+                }`}
+              >
+                Tất cả ({songs.length})
+              </button>
+              <button
+                onClick={() => setStorePricingFilter('paid')}
+                className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer ${
+                  storePricingFilter === 'paid'
+                    ? 'bg-amber-500 text-black shadow'
+                    : 'text-amber-300/80 hover:text-amber-300'
+                }`}
+              >
+                Trả phí ({storePaidSongs.length})
+              </button>
+              <button
+                onClick={() => setStorePricingFilter('free')}
+                className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer ${
+                  storePricingFilter === 'free'
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-cyan-300/80 hover:text-cyan-300'
+                }`}
+              >
+                Miễn phí ({storeFreeSongs.length})
+              </button>
+              <button
+                onClick={() => setStorePricingFilter('owned')}
+                className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer ${
+                  storePricingFilter === 'owned'
+                    ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 shadow'
+                    : 'text-emerald-300/75 hover:text-emerald-300'
+                }`}
+              >
+                Đã mua ({ownedSongs.length})
+              </button>
+            </div>
+
             {/* Songs in Store */}
             <div className="space-y-2">
               {storePagination.visibleItems.map((song) => {
-                const isPurchased = isSongPurchased(song.id);
+                const isFree = isFreeSong(song);
+                const isPurchased = !isFree && isSongPurchased(song.id);
+                const hasDownloadAccess = isFree || isPurchased;
                 return (
                   <div
                     key={song.id}
@@ -613,7 +741,11 @@ export const MobileAppLayout: React.FC = () => {
                         <ArtistNames artists={song.artists} linkClassName="text-white/55 hover:text-white transition-colors" />
                       </div>
                       <p className="text-xs font-bold text-amber-400 mt-1 whitespace-nowrap">
-                        {isPurchased ? (
+                        {isFree ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-extrabold whitespace-nowrap">
+                            MIỄN PHÍ · 0 đ
+                          </span>
+                        ) : isPurchased ? (
                           <span className="text-emerald-400 font-extrabold whitespace-nowrap">ĐÃ SỞ HỮU</span>
                         ) : (
                           <span className="whitespace-nowrap font-mono tabular-nums">
@@ -624,11 +756,11 @@ export const MobileAppLayout: React.FC = () => {
                     </div>
 
                     <div className="shrink-0 flex items-center gap-1.5">
-                      {isPurchased ? (
+                      {hasDownloadAccess ? (
                         <button
                           onClick={() => openDownloadModal(song)}
                           className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow flex items-center justify-center transition-colors cursor-pointer"
-                          title="Tải bài hát"
+                          title={isFree ? 'Tải bài hát miễn phí' : 'Tải bài hát'}
                         >
                           <Download className="w-4 h-4" />
                         </button>

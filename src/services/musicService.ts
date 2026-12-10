@@ -290,11 +290,28 @@ export function mergeDailyCheckInStates(
   };
 }
 
+export function isSongFree(song?: Pick<Song, 'price' | 'isAlbumTrack'> | null): boolean {
+  if (!song || song.isAlbumTrack) return false;
+  const price = typeof song.price === 'number' ? song.price : Number(song.price);
+  return Number.isFinite(price) ? price <= 0 : false;
+}
+
 export function sanitizeSong(raw: any, idFallback: string): Song {
   const safePlayCount =
     typeof raw?.playCount === 'number'
       ? raw.playCount
       : Number(raw?.playCount) || 0;
+
+  const parsedPrice = Number(raw?.price);
+  const safePrice =
+    typeof raw?.price === 'number' && Number.isFinite(raw.price)
+      ? Math.max(0, raw.price)
+      : raw?.price !== undefined &&
+        raw?.price !== null &&
+        String(raw?.price).trim() !== '' &&
+        Number.isFinite(parsedPrice)
+      ? Math.max(0, parsedPrice)
+      : 20000;
 
   return {
     id: raw?.id || idFallback,
@@ -303,7 +320,9 @@ export function sanitizeSong(raw: any, idFallback: string): Song {
     artists: raw?.artists || 'XuanKen',
     album: raw?.album || 'XuanKen Official',
     duration: typeof raw?.duration === 'number' && raw.duration > 0 ? raw.duration : 210,
-    price: typeof raw?.price === 'number' ? raw.price : (Number(raw?.price) || 20000),
+    price: safePrice,
+    isFree: safePrice <= 0,
+    pricingType: safePrice <= 0 ? 'free' : 'paid',
     audioFormat: raw?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
     lyrics: Array.isArray(raw?.lyrics) ? raw.lyrics : [],
     lrcRaw: raw?.lrcRaw || '',
@@ -504,7 +523,10 @@ export const MusicService = {
   toPublicSongPayload(song: Song): Record<string, any> {
     const clean = cleanForFirebase(song);
     const price = typeof clean.price === 'number' ? clean.price : Number(clean.price) || 0;
-    if (price > 0) {
+    clean.price = Math.max(0, price);
+    clean.isFree = clean.price <= 0;
+    clean.pricingType = clean.price <= 0 ? 'free' : 'paid';
+    if (clean.price > 0) {
       clean.mp3Url = '';
       clean.wavUrl = '';
     }
@@ -513,9 +535,12 @@ export const MusicService = {
 
   // Helper: extract protected master URLs for `song_masters` node
   toSongMasterPayload(song: Song): Record<string, any> {
+    const numPrice = typeof song.price === 'number' ? song.price : Number(song.price) || 0;
     return cleanForFirebase({
       id: song.id,
-      price: typeof song.price === 'number' ? song.price : Number(song.price) || 0,
+      price: Math.max(0, numPrice),
+      isFree: numPrice <= 0,
+      pricingType: numPrice <= 0 ? 'free' : 'paid',
       mp3Url: song.mp3Url || '',
       wavUrl: song.wavUrl || '',
       updatedAt: new Date().toISOString(),

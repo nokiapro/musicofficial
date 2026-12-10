@@ -435,7 +435,7 @@ export const MobileProfileView: React.FC = () => {
               <div>
                 <p className="text-xs font-bold text-white">Kho Nhạc Đã Mua</p>
                 <p className="text-[10px] text-white/50">
-                  {songs.filter((s) => isSongPurchased(s.id)).length} bài hát bản quyền Full
+                  {songs.filter((s) => (s.price ?? 0) > 0 && isSongPurchased(s.id)).length} bài hát bản quyền Full
                 </p>
               </div>
             </div>

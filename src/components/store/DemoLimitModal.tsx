@@ -36,7 +36,8 @@ export const DemoLimitModal: React.FC = () => {
 
   if (!shouldRender || !activeSong) return null;
 
-  const originalPrice = activeSong.price && activeSong.price > 0 ? activeSong.price : 20000;
+  const rawPrice = typeof activeSong.price === 'number' ? activeSong.price : Number(activeSong.price);
+  const originalPrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 20000;
   const finalPrice = Math.max(0, originalPrice - discountAmount);
 
   const handleApplyCoupon = (codeToApply?: string) => {

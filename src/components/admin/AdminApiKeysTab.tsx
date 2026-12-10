@@ -38,6 +38,8 @@ const TEST_ENDPOINTS = [
   { label: 'Trang chủ Phân Trang (/api/v1/home?page=1&limit=10)', path: '/api/v1/home?page=1&limit=10' },
   { label: 'Tìm kiếm tổng hợp (/api/v1/search?q=xuan&page=1&limit=10)', path: '/api/v1/search?q=xuan&page=1&limit=10' },
   { label: 'Danh sách bài hát gọn (/api/v1/songs?page=1&limit=10)', path: '/api/v1/songs?page=1&limit=10' },
+  { label: 'Lọc bài hát Miễn Phí (/api/v1/songs?pricing=free&page=1&limit=10)', path: '/api/v1/songs?pricing=free&page=1&limit=10' },
+  { label: 'Lọc bài hát Trả Phí (/api/v1/songs?pricing=paid&page=1&limit=10)', path: '/api/v1/songs?pricing=paid&page=1&limit=10' },
   { label: 'Thông tin tài khoản (/api/v1/me)', path: '/api/v1/me' },
   { label: 'Cài đặt nghe nhạc & Theme (/api/v1/me/settings)', path: '/api/v1/me/settings' },
   { label: 'Bài hát đã chặn (/api/v1/me/blocks)', path: '/api/v1/me/blocks' },
@@ -896,7 +898,7 @@ export const AdminApiKeysTab: React.FC = () => {
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
 {`GET ${originUrl}/api/v1/home?page=1&limit=10
 Headers: { "x-api-key": "${activeKeyForSample}", "x-user-token": "(tùy chọn)" }
-→ Trả về 10 mục/trang: songs, featuredAlbums, newReleases, topCharts, weeklyTop, freeSongs, artists + pagination (hasMore, nextPage)`}
+→ Trả về 10 mục/trang: songs, featuredAlbums, newReleases, topCharts, weeklyTop, freeSongs, paidSongs, artists + pricingSummary & pagination`}
               </pre>
             </div>
 
@@ -951,14 +953,32 @@ GET  ${originUrl}/api/v1/me/following-artists`}
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">6. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
+              <p className="text-white/70 font-bold">6. Phân biệt &amp; lọc Bài Miễn Phí vs Bài Trả Phí cho App Mobile:</p>
+              <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-cyan-200 overflow-x-auto leading-relaxed">
+{`// Mỗi bài hát trả về từ /home, /songs, /charts, /search, /artists/:id/songs đều có sẵn:
+{
+  "price": 0,                   // 0 = Miễn phí, > 0 = Giá VNĐ cần mua
+  "isFree": true,               // true nếu bài miễn phí
+  "isPaid": false,              // true nếu bài trả phí
+  "pricingType": "free",        // "free" | "paid"
+  "requiresPurchase": false,    // true nếu là bài trả phí & tài khoản chưa mua
+  "hasFullAccess": true         // true -> được phát 320kbps/WAV & tải về không giới hạn 60s
+}
+// Lọc riêng bài miễn phí hoặc trả phí:
+GET ${originUrl}/api/v1/songs?pricing=free&page=1&limit=10
+GET ${originUrl}/api/v1/songs?pricing=paid&page=1&limit=10`}
+              </pre>
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-white/70 font-bold">7. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
               <ul className="space-y-1 text-[11px] text-white/65 font-mono bg-black/30 p-3 rounded-xl border border-white/10 max-h-56 overflow-y-auto">
                 <li>• GET  /api/v1/home?page=1&amp;limit=10 &amp; /api/v1/search?q=...&amp;page=1&amp;limit=10</li>
                 <li>• POST /api/v1/auth/login | /auth/refresh</li>
                 <li>• GET|PATCH /api/v1/me &amp; GET|PATCH /api/v1/me/settings</li>
                 <li>• POST /api/v1/me/likes (song &amp; album) | /me/album-likes | GET /me/following-artists</li>
                 <li>• GET|POST /api/v1/me/blocks &amp; DELETE /api/v1/me/blocks/:songId</li>
-                <li>• GET  /api/v1/songs?page=1&amp;limit=10 | /songs/:id | /songs/:id/stream | /songs/:id/download</li>
+                <li>• GET  /api/v1/songs?pricing=free|paid&amp;page=1&amp;limit=10 | /songs/:id | /songs/:id/stream | /songs/:id/download</li>
                 <li>• GET  /api/v1/stream/:id (Proxy Range có chữ ký HMAC)</li>
                 <li>• POST /api/v1/songs/:id/play &amp; POST /api/v1/songs/:id/report</li>
                 <li>• POST /api/v1/songs/:id/purchase &amp; GET|POST /api/v1/purchases?page=1&amp;limit=10</li>

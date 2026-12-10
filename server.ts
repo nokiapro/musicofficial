@@ -782,8 +782,11 @@ function toCompactSong(
     provider: song.provider,
     audioFormat: song.audioFormat,
     price: song.price,
+    isFree: song.isFree,
     isPaid: song.isPaid,
+    pricingType: song.pricingType,
     isPurchased: song.isPurchased,
+    requiresPurchase: song.requiresPurchase,
     hasFullAccess: song.hasFullAccess,
     audioProtected: song.audioProtected,
     availableStreamType: song.availableStreamType,
@@ -888,8 +891,16 @@ function sanitizeSongForUser(
   masterRecord?: SongMasterRecord | null
 ) {
   const id = raw?.id || idFallback;
+  const parsedPrice = Number(raw?.price);
   const price =
-    typeof raw?.price === 'number' ? raw.price : Number(raw?.price) || 0;
+    typeof raw?.price === 'number' && Number.isFinite(raw.price)
+      ? Math.max(0, raw.price)
+      : raw?.price !== undefined &&
+        raw?.price !== null &&
+        String(raw?.price).trim() !== '' &&
+        Number.isFinite(parsedPrice)
+      ? Math.max(0, parsedPrice)
+      : 0;
   const isPaid = price > 0;
   const isUserBuyer = Boolean(userCtx?.purchasedSongIds.includes(id));
   const hasFullAccess = !isPaid || Boolean(userCtx?.isAdmin) || isUserBuyer;
@@ -931,8 +942,11 @@ function sanitizeSongForUser(
     provider: raw?.provider || 'XuanKen Official',
     audioFormat: raw?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
     price,
+    isFree: !isPaid,
     isPaid,
+    pricingType: (isPaid ? 'paid' : 'free') as 'paid' | 'free',
     isPurchased: !isPaid || isUserBuyer || Boolean(userCtx?.isAdmin),
+    requiresPurchase: isPaid && !hasFullAccess,
     hasFullAccess,
     audioProtected: !hasFullAccess,
     availableStreamType,
@@ -987,8 +1001,11 @@ function sanitizeAlbumSongForUser(
     audioFormat: raw?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
     coverImage: normalizeLegacyLogoUrl(raw?.coverImage) || albumCover,
     price,
+    isFree: !isPaid,
     isPaid,
+    pricingType: (isPaid ? 'paid' : 'free') as 'paid' | 'free',
     isPurchased: hasFullAccess,
+    requiresPurchase: isPaid && !hasFullAccess,
     hasFullAccess,
     audioProtected: !hasFullAccess,
     availableStreamType: hasFullAccess ? 'full' : mp3_128Url ? '128kbps' : 'demo',
@@ -1944,6 +1961,11 @@ async function startServer() {
         .map((s) => toCompactSong(s, false, artistMap));
       const freeSongsPaged = paginateArray(freeSongsAll, page, limit);
 
+      const paidSongsAll = visibleSongs
+        .filter((s) => s.isPaid)
+        .map((s) => toCompactSong(s, false, artistMap));
+      const paidSongsPaged = paginateArray(paidSongsAll, page, limit);
+
       const featuredAlbumsAll = albums.map((a) => ({
         id: a.id,
         title: a.title,
@@ -2007,6 +2029,11 @@ async function startServer() {
               role: user.isAdmin ? 'admin' : 'user',
             }
           : null,
+        pricingSummary: {
+          totalSongs: visibleSongs.length,
+          freeCount: freeSongsAll.length,
+          paidCount: paidSongsAll.length,
+        },
         songs: songsPaged.data,
         sections: {
           songs: songsPaged.data,
@@ -2015,6 +2042,7 @@ async function startServer() {
           topCharts: topChartsPaged.data,
           weeklyTop: weeklyTopPaged.data,
           freeSongs: freeSongsPaged.data,
+          paidSongs: paidSongsPaged.data,
           artists: artistsPaged.data,
           activeVouchers,
         },
@@ -2032,6 +2060,7 @@ async function startServer() {
             topCharts: topChartsPaged.meta,
             weeklyTop: weeklyTopPaged.meta,
             freeSongs: freeSongsPaged.meta,
+            paidSongs: paidSongsPaged.meta,
             artists: artistsPaged.meta,
           },
         },
@@ -2114,8 +2143,11 @@ async function startServer() {
               duration: t.duration,
               coverImage: t.coverImage,
               price: t.price,
+              isFree: t.isFree,
               isPaid: t.isPaid,
+              pricingType: t.pricingType,
               isPurchased: t.isPurchased,
+              requiresPurchase: t.requiresPurchase,
               demoUrl: t.demoUrl,
               mp3_128Url: t.mp3_128Url,
             }))
@@ -2775,6 +2807,8 @@ async function startServer() {
       const genre = typeof req.query.genre === 'string' ? req.query.genre.trim().toLowerCase() : '';
       const artist = typeof req.query.artist === 'string' ? req.query.artist.trim().toLowerCase() : '';
       const paidFilter = typeof req.query.paid === 'string' ? req.query.paid.trim().toLowerCase() : '';
+      const isFreeFilter = typeof req.query.isFree === 'string' ? req.query.isFree.trim().toLowerCase() : '';
+      const pricingFilter = typeof req.query.pricing === 'string' ? req.query.pricing.trim().toLowerCase() : '';
       const purchasedFilter = typeof req.query.purchased === 'string' ? req.query.purchased.trim().toLowerCase() : '';
       const sort = typeof req.query.sort === 'string' ? req.query.sort.trim().toLowerCase() : 'stt';
       const includeLinks = req.query.includeLinks === '1' || req.query.includeLinks === 'true';
@@ -2794,13 +2828,18 @@ async function startServer() {
       if (artist) {
         songs = songs.filter((s) => s.artists.toLowerCase().includes(artist));
       }
-      if (paidFilter === 'true' || paidFilter === '1') {
-        songs = songs.filter((s) => s.isPaid);
-      } else if (paidFilter === 'false' || paidFilter === '0') {
+
+      const totalMatchedBeforePricing = songs.length;
+      const totalMatchedFree = songs.filter((s) => !s.isPaid).length;
+      const totalMatchedPaid = Math.max(0, totalMatchedBeforePricing - totalMatchedFree);
+
+      if (pricingFilter === 'free' || isFreeFilter === 'true' || isFreeFilter === '1' || paidFilter === 'false' || paidFilter === '0') {
         songs = songs.filter((s) => !s.isPaid);
+      } else if (pricingFilter === 'paid' || isFreeFilter === 'false' || isFreeFilter === '0' || paidFilter === 'true' || paidFilter === '1') {
+        songs = songs.filter((s) => s.isPaid);
       }
       if (purchasedFilter === 'true' || purchasedFilter === '1') {
-        songs = songs.filter((s) => s.isPurchased);
+        songs = songs.filter((s) => s.isPaid && s.isPurchased);
       }
 
       if (sort === 'popular' || sort === 'plays') {
@@ -2825,6 +2864,11 @@ async function startServer() {
         totalPages: paged.meta.totalPages,
         hasMore: paged.meta.hasMore,
         nextPage: paged.meta.nextPage,
+        summary: {
+          totalAll: totalMatchedBeforePricing,
+          totalFree: totalMatchedFree,
+          totalPaid: totalMatchedPaid,
+        },
         pagination: paged.meta,
         data: paged.data,
       });
@@ -2884,8 +2928,11 @@ async function startServer() {
           ...resolveArtistsMeta(found.artists, artistMap),
           duration: found.duration,
           price: found.price,
+          isFree: found.isFree,
           isPaid: found.isPaid,
+          pricingType: found.pricingType,
           isPurchased: found.isPurchased,
+          requiresPurchase: found.requiresPurchase,
           hasFullAccess: found.hasFullAccess,
           streamType: found.availableStreamType,
           expiresInSeconds: Math.round(STREAM_TTL_MS / 1000),

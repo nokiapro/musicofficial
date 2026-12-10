@@ -1873,14 +1873,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
 
         const purchased = isSongPurchased(currentSong.id);
+        const isFreeCurrent = !currentSong.isAlbumTrack && (currentSong.price ?? 0) <= 0;
         const nextTime = audioEngineTime >= 0 ? audioEngineTime : 0;
 
         if (nextTime >= 3 && consecutiveAudioErrorsRef.current > 0) {
           consecutiveAudioErrorsRef.current = 0;
         }
 
-        // Demo 60s limitation - at yellow dot, pop up buy song modal (never cut off album tracks)
-        if (!currentSong.isAlbumTrack && !purchased && nextTime >= 60) {
+        // Demo 60s limitation - only applies to paid songs not yet purchased (never cut off free or album tracks)
+        if (!currentSong.isAlbumTrack && !isFreeCurrent && !purchased && nextTime >= 60) {
           audioEngine.pause();
           setIsPlaying(false);
           setSongToBuy(currentSong);
@@ -3773,9 +3774,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     await MusicService.deleteVoucher(id);
   };
 
-  // 7. Download Song (Protected: Must be purchased or Admin)
+  // 7. Download Song (Protected for paid songs; free songs & album tracks downloadable by everyone)
   const downloadSong = async (song: Song, format: 'MP3' | 'WAV' = 'MP3') => {
-    if (!isSongPurchased(song.id) && !isAdmin) {
+    const isFreeTrack = !song.isAlbumTrack && (song.price ?? 0) <= 0;
+    if (!isFreeTrack && !isSongPurchased(song.id) && !isAdmin) {
       return {
         success: false,
         message: 'Bạn chưa mua bản quyền bài hát này. Vui lòng thanh toán trước khi tải về!',

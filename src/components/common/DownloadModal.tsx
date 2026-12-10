@@ -114,7 +114,11 @@ export const DownloadModal: React.FC = () => {
               <ArtistNames artists={activeSong.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/60" />
             </div>
             <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-              {isAlbumSong ? 'Album Nhạc Hay (128kbps)' : 'Đã mua bản quyền'}
+              {isAlbumSong
+                ? 'Album Nhạc Hay (128kbps)'
+                : (activeSong.price ?? 0) <= 0
+                ? 'Miễn phí bản quyền (Full Lossless)'
+                : 'Đã mua bản quyền'}
             </span>
           </div>
         </div>

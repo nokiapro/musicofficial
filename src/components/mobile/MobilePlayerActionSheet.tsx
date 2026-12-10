@@ -68,7 +68,9 @@ export const MobilePlayerActionSheet: React.FC<MobilePlayerActionSheetProps> = (
   if (!shouldRender) return null;
 
   const isLiked = likedSongIds.includes(song.id);
+  const isFree = !song.isAlbumTrack && (song.price ?? 0) <= 0;
   const isPurchased = isSongPurchased(song.id);
+  const hasDownloadAccess = isFree || isPurchased;
   const currentFormat = songFormatMap[song.id] || preferredAudioFormat;
   const isBlocked = isSongBlocked(song.id);
   const isAlreadyInPlaylist = playlists.some((p) => Array.isArray(p.songIds) && p.songIds.includes(song.id));
@@ -248,7 +250,7 @@ export const MobilePlayerActionSheet: React.FC<MobilePlayerActionSheetProps> = (
           <button
             onClick={() => {
               handleAnimatedClose();
-              if (isPurchased) {
+              if (hasDownloadAccess) {
                 openDownloadModal(song);
               } else {
                 setSongToBuy(song);
@@ -264,15 +266,23 @@ export const MobilePlayerActionSheet: React.FC<MobilePlayerActionSheetProps> = (
               <div className="text-left">
                 <p className="text-xs font-bold text-[var(--text-primary)]">Tải về máy</p>
                 <p className="text-[10px] text-[var(--text-secondary)]">
-                  {isPurchased ? 'Tải file MP3 hoặc WAV' : 'Mua bản quyền để tải về'}
+                  {isFree
+                    ? 'Miễn phí · Tải file MP3 hoặc WAV'
+                    : isPurchased
+                    ? 'Tải file MP3 hoặc WAV'
+                    : 'Mua bản quyền để tải về'}
                 </p>
               </div>
             </div>
-            {!isPurchased && (
+            {isFree ? (
+              <span className="text-[10px] font-bold text-cyan-300 bg-cyan-500/20 px-2 py-0.5 rounded">
+                Miễn phí
+              </span>
+            ) : !isPurchased ? (
               <span className="text-[10px] font-bold text-amber-400 bg-amber-500/20 px-2 py-0.5 rounded">
                 Chưa mua
               </span>
-            )}
+            ) : null}
           </button>
 
           {/* 6. Tim bài hát */}

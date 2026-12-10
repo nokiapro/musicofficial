@@ -211,7 +211,8 @@ export const DesktopWeeklyTopPage: React.FC = () => {
               {weeklyRankedSongs.map((song, idx) => {
                 const rank = idx + 1;
                 const isCurrent = currentSong?.id === song.id;
-                const isPurchased = isSongPurchased(song.id);
+                const isFree = !song.isAlbumTrack && (song.price ?? 0) <= 0;
+                const isPurchased = !isFree && isSongPurchased(song.id);
                 const isLiked = likedSongIds.includes(song.id);
 
                 const rankStyle =
@@ -312,7 +313,12 @@ export const DesktopWeeklyTopPage: React.FC = () => {
 
                     {/* Mua */}
                     <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                      {isPurchased ? (
+                      {isFree ? (
+                        <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[11px] font-bold text-cyan-300 inline-flex items-center gap-1">
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          <span>Miễn phí</span>
+                        </span>
+                      ) : isPurchased ? (
                         <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1">
                           <CheckCircle className="w-3.5 h-3.5" />
                           <span>Đã mua</span>

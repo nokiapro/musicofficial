@@ -75,7 +75,7 @@ export const DesktopLibraryPage: React.FC = () => {
   const rawPool = allSearchableSongs && allSearchableSongs.length > 0 ? allSearchableSongs : songs;
   const librarySongPool = Array.from(new Map(rawPool.map((s) => [s.id, s])).values());
   const likedSongs = librarySongPool.filter((s) => likedSongIds.includes(s.id));
-  const purchasedSongs = songs.filter((s) => isSongPurchased(s.id));
+  const purchasedSongs = songs.filter((s) => (s.price ?? 0) > 0 && isSongPurchased(s.id));
 
   const likedPagination = useInfinitePagination(likedSongs, {
     pageSize: 10,

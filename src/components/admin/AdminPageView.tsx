@@ -84,6 +84,7 @@ export const AdminPageView: React.FC = () => {
     }
   }, [adminArtistJumpTarget]);
   const [songSearch, setSongSearch] = useState('');
+  const [songPricingFilter, setSongPricingFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [memberSearch, setMemberSearch] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<{
     type: 'song' | 'member' | 'voucher';
@@ -229,6 +230,7 @@ export const AdminPageView: React.FC = () => {
   const [releaseDate, setReleaseDate] = useState('2026');
   const [provider, setProvider] = useState('XuanKen Official');
   const [audioFormat, setAudioFormat] = useState<AudioFormat>('MP3');
+  const [pricingMode, setPricingMode] = useState<'free' | 'paid'>('paid');
   const [price, setPrice] = useState('20000');
   const [demoUrl, setDemoUrl] = useState('');
   const [mp3128Url, setMp3128Url] = useState('');
@@ -274,9 +276,15 @@ export const AdminPageView: React.FC = () => {
     isClosing: isClosingConfirmDelete,
   } = useAnimatedData(confirmDelete, 200);
 
+  const freeSongsCount = songs.filter((s) => (s.price ?? 0) <= 0).length;
+  const paidSongsCount = Math.max(0, songs.length - freeSongsCount);
+
   const normalizedSongQuery = songSearch.trim().toLowerCase();
   const filteredSongs = [...songs]
     .filter((s) => {
+      const isFreeSong = (s.price ?? 0) <= 0;
+      if (songPricingFilter === 'free' && !isFreeSong) return false;
+      if (songPricingFilter === 'paid' && isFreeSong) return false;
       if (!normalizedSongQuery) return true;
       return (
         s.title.toLowerCase().includes(normalizedSongQuery) ||
@@ -297,7 +305,7 @@ export const AdminPageView: React.FC = () => {
 
   const songsPagination = useInfinitePagination(filteredSongs, {
     pageSize: 10,
-    resetKey: `admin-songs-${activeAdminTab}-${normalizedSongQuery}`,
+    resetKey: `admin-songs-${activeAdminTab}-${songPricingFilter}-${normalizedSongQuery}`,
   });
   const membersPagination = useInfinitePagination(filteredMembers, {
     pageSize: 10,
@@ -491,7 +499,9 @@ export const AdminPageView: React.FC = () => {
     setProvider('XuanKen Official');
     setCoverImage('https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
     setAudioFormat('MP3');
-    setPrice('20000');
+    const defaultPaidPrice = Math.max(1000, siteSettings?.defaultSongPrice || 20000);
+    setPricingMode('paid');
+    setPrice(defaultPaidPrice.toString());
     setDurationMinutes('3');
     setDurationSeconds('30');
     setPlayCountInput('0');
@@ -518,7 +528,9 @@ export const AdminPageView: React.FC = () => {
     setProvider(song.provider || 'XuanKen Official');
     setCoverImage(song.coverImage || '');
     setAudioFormat(song.audioFormat);
-    setPrice(song.price.toString());
+    const numericPrice = typeof song.price === 'number' ? song.price : Number(song.price) || 0;
+    setPricingMode(numericPrice <= 0 ? 'free' : 'paid');
+    setPrice(numericPrice.toString());
     const totalSecs = song.duration && song.duration > 0 ? song.duration : 210;
     setDurationMinutes(Math.floor(totalSecs / 60).toString());
     setDurationSeconds((totalSecs % 60).toString().padStart(2, '0'));
@@ -587,6 +599,12 @@ export const AdminPageView: React.FC = () => {
       'from-violet-600 via-fuchsia-600 to-indigo-900',
     ];
 
+    const defaultPaidPrice = Math.max(1000, siteSettings?.defaultSongPrice || 20000);
+    const resolvedSongPrice =
+      pricingMode === 'free'
+        ? 0
+        : Math.max(1000, parseInt(price, 10) || defaultPaidPrice);
+
     let saveResult: { success: boolean; rtdb?: boolean; firestore?: boolean; error?: string } = { success: false };
 
     try {
@@ -604,7 +622,9 @@ export const AdminPageView: React.FC = () => {
             provider: provider.trim() || 'XuanKen Official',
             coverImage: coverImage.trim() || existing.coverImage || '',
             audioFormat,
-            price: parseInt(price, 10) || 0,
+            price: resolvedSongPrice,
+            isFree: resolvedSongPrice <= 0,
+            pricingType: resolvedSongPrice <= 0 ? 'free' : 'paid',
             playCount: numPlayCount,
             plays: `${numPlayCount.toLocaleString('vi-VN')} lượt nghe`,
             demoUrl: demoUrl.trim() || '',
@@ -648,7 +668,9 @@ export const AdminPageView: React.FC = () => {
           provider: provider.trim() || 'XuanKen Official',
           coverImage: resolvedCover,
           audioFormat,
-          price: parseInt(price, 10) || 0,
+          price: resolvedSongPrice,
+          isFree: resolvedSongPrice <= 0,
+          pricingType: resolvedSongPrice <= 0 ? 'free' : 'paid',
           playCount: numPlayCount,
           plays: `${numPlayCount.toLocaleString('vi-VN')} lượt nghe`,
           demoUrl: demoUrl.trim() || '',
@@ -956,24 +978,61 @@ export const AdminPageView: React.FC = () => {
           </div>
 
           {songs.length > 0 && (
-            <div className="relative sm:max-w-sm">
-              <Search className="w-4 h-4 text-white/40 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={songSearch}
-                onChange={(e) => setSongSearch(e.target.value)}
-                placeholder="Tìm tên bài hát, ca sĩ, album..."
-                className="w-full bg-white/5 border border-white/10 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-white/40 focus:outline-none focus:border-[#9b4de0]"
-              />
-              {songSearch && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="relative flex-1 sm:max-w-sm">
+                <Search className="w-4 h-4 text-white/40 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={songSearch}
+                  onChange={(e) => setSongSearch(e.target.value)}
+                  placeholder="Tìm tên bài hát, ca sĩ, album..."
+                  className="w-full bg-white/5 border border-white/10 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-white/40 focus:outline-none focus:border-[#9b4de0]"
+                />
+                {songSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSongSearch('')}
+                    className="absolute right-2.5 top-2 text-white/40 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center p-1 bg-black/30 rounded-xl border border-white/10 gap-1 text-xs shrink-0 overflow-x-auto no-scrollbar">
                 <button
                   type="button"
-                  onClick={() => setSongSearch('')}
-                  className="absolute right-2.5 top-2 text-white/40 hover:text-white cursor-pointer"
+                  onClick={() => setSongPricingFilter('all')}
+                  style={songPricingFilter === 'all' ? { backgroundColor: 'var(--color-accent)' } : undefined}
+                  className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    songPricingFilter === 'all' ? 'text-white shadow' : 'text-white/60 hover:text-white'
+                  }`}
                 >
-                  <X className="w-4 h-4" />
+                  Tất cả ({songs.length})
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setSongPricingFilter('free')}
+                  className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    songPricingFilter === 'free'
+                      ? 'bg-emerald-600 text-white shadow'
+                      : 'text-emerald-300/80 hover:text-emerald-300 hover:bg-emerald-500/10'
+                  }`}
+                >
+                  Miễn phí ({freeSongsCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSongPricingFilter('paid')}
+                  className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    songPricingFilter === 'paid'
+                      ? 'bg-amber-500 text-black shadow'
+                      : 'text-amber-300/80 hover:text-amber-300 hover:bg-amber-500/10'
+                  }`}
+                >
+                  Trả phí ({paidSongsCount})
+                </button>
+              </div>
             </div>
           )}
 
@@ -1051,9 +1110,15 @@ export const AdminPageView: React.FC = () => {
                             <ArtistNames artists={song.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/60" />
                           </div>
                           <div className="flex items-center gap-2 mt-1 text-[10px] flex-wrap">
-                            <span className="font-mono text-amber-300 font-bold">
-                              {(song.price ?? 20000).toLocaleString('vi-VN')} đ
-                            </span>
+                            {(song.price ?? 0) <= 0 ? (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 font-extrabold">
+                                MIỄN PHÍ
+                              </span>
+                            ) : (
+                              <span className="font-mono text-amber-300 font-bold">
+                                Trả phí · {(song.price ?? 20000).toLocaleString('vi-VN')} đ
+                              </span>
+                            )}
                             <span className="text-white/30">•</span>
                             <span className="text-white/60 font-mono">
                               {Math.floor(song.duration / 60)}:{(song.duration % 60).toString().padStart(2, '0')}
@@ -1156,8 +1221,16 @@ export const AdminPageView: React.FC = () => {
                               {song.audioFormat}
                             </span>
                           </td>
-                          <td className="py-3 px-4 text-center font-mono text-amber-300 font-bold">
-                            {(song.price ?? 20000).toLocaleString('vi-VN')} đ
+                          <td className="py-3 px-4 text-center font-mono font-bold whitespace-nowrap">
+                            {(song.price ?? 0) <= 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-extrabold font-sans">
+                                MIỄN PHÍ
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[11px] font-mono">
+                                {(song.price ?? 20000).toLocaleString('vi-VN')} đ
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-center font-mono text-white/60">
                             {Math.floor(song.duration / 60)}:{(song.duration % 60).toString().padStart(2, '0')}
@@ -2724,8 +2797,8 @@ service firebase.storage {
                 </div>
               </div>
 
-              {/* Row 2: Album, Định dạng & Giá */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Row 2: Album & Định dạng */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-white/70 mb-1 font-bold">Album</label>
                   <input
@@ -2747,18 +2820,108 @@ service firebase.storage {
                     <option value="WAV">WAV (Lossless)</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block text-white/70 mb-1 font-bold">Giá bán (VNĐ) *</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1000"
-                    required
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    className="w-full bg-white/5 border border-white/15 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-[#9b4de0]"
-                  />
+              </div>
+
+              {/* Phân loại bài hát: Miễn phí vs Trả phí (Có phí) */}
+              <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="text-white/85 font-bold text-xs flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Phân loại bản quyền bài hát *</span>
+                  </label>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      pricingMode === 'free'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                    }`}
+                  >
+                    {pricingMode === 'free' ? 'Miễn phí · 0 đ' : `Trả phí · ${(parseInt(price, 10) || 0).toLocaleString('vi-VN')} đ`}
+                  </span>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPricingMode('free');
+                      setPrice('0');
+                    }}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      pricingMode === 'free'
+                        ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-md ring-1 ring-emerald-400/40'
+                        : 'bg-black/30 border-white/10 text-white/70 hover:bg-white/5'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-emerald-300">Bài Miễn Phí (0 đ)</span>
+                      <span className={`w-3.5 h-3.5 rounded-full border-2 ${pricingMode === 'free' ? 'border-emerald-400 bg-emerald-400' : 'border-white/30'}`} />
+                    </div>
+                    <p className="text-[10px] text-white/60 mt-1 leading-relaxed">
+                      Mọi người đều nghe trọn vẹn 320kbps/WAV &amp; tải về miễn phí, không giới hạn 60s.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPricingMode('paid');
+                      const parsed = parseInt(price, 10) || 0;
+                      if (parsed <= 0) {
+                        const fallback = Math.max(1000, siteSettings?.defaultSongPrice || 20000);
+                        setPrice(fallback.toString());
+                      }
+                    }}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      pricingMode === 'paid'
+                        ? 'bg-amber-500/15 border-amber-400 text-white shadow-md ring-1 ring-amber-400/40'
+                        : 'bg-black/30 border-white/10 text-white/70 hover:bg-white/5'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-amber-300">Bài Trả Phí (Có phí)</span>
+                      <span className={`w-3.5 h-3.5 rounded-full border-2 ${pricingMode === 'paid' ? 'border-amber-400 bg-amber-400' : 'border-white/30'}`} />
+                    </div>
+                    <p className="text-[10px] text-white/60 mt-1 leading-relaxed">
+                      Nghe thử 60s (Demo/128kbps), người dùng cần mua bản quyền để nghe full &amp; tải.
+                    </p>
+                  </button>
+                </div>
+
+                {pricingMode === 'paid' && (
+                  <div className="pt-1 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="flex-1">
+                        <label className="block text-[11px] text-white/70 mb-1 font-bold">Giá bán bản quyền (VNĐ) *</label>
+                        <input
+                          type="number"
+                          min="1000"
+                          step="1000"
+                          required
+                          value={price}
+                          onChange={(e) => setPrice(e.target.value)}
+                          className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+                      <div className="sm:pt-5 flex items-center gap-1.5 flex-wrap">
+                        {[10000, 20000, 30000, 50000].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setPrice(preset.toString())}
+                            className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold font-mono border transition-colors cursor-pointer ${
+                              parseInt(price, 10) === preset
+                                ? 'bg-amber-500 text-black border-amber-400'
+                                : 'bg-black/35 text-white/70 border-white/10 hover:bg-white/10 hover:text-white'
+                            }`}
+                          >
+                            {(preset / 1000).toLocaleString('vi-VN')}k
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Thông tin bài hát chi tiết (Hiển thị khi vuốt sang trái) */}

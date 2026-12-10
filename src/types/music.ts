@@ -25,7 +25,9 @@ export interface Song {
   lrcRaw?: string;
   lrcUrl?: string; // external .lrc link or text
   audioFormat: AudioFormat; // 'MP3' | 'WAV'
-  price: number; // in VND
+  price: number; // in VND (0 = Miễn phí, > 0 = Trả phí)
+  isFree?: boolean;
+  pricingType?: 'free' | 'paid';
   isPurchased?: boolean;
   demoUrl?: string; // Link nhạc demo 60 giây
   mp3_128Url?: string; // Link nhạc MP3 128kbps công khai

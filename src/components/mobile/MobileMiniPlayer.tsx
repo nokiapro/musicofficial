@@ -21,7 +21,8 @@ export const MobileMiniPlayer: React.FC = () => {
   if (!currentSong) return null;
 
   const isLiked = likedSongIds.includes(currentSong.id);
-  const isPurchased = isSongPurchased(currentSong.id);
+  const isFree = !currentSong.isAlbumTrack && (currentSong.price ?? 0) <= 0;
+  const hasFullAccess = isFree || isSongPurchased(currentSong.id);
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
 
   return (
@@ -40,7 +41,7 @@ export const MobileMiniPlayer: React.FC = () => {
           className="h-full rounded-full glass-fill transition-[width] duration-300 ease-out"
           style={{ width: `${progressPercent}%` }}
         />
-        {!isPurchased && duration > 60 && (
+        {!hasFullAccess && duration > 60 && (
           <div
             className="absolute top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#f59e0b] -ml-1 pointer-events-none"
             style={{ left: `${(60 / duration) * 100}%` }}

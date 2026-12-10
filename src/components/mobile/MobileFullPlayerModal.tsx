@@ -693,20 +693,27 @@ export const MobileFullPlayerModal: React.FC = () => {
           )}
 
           {/* 4: Download icon */}
-          <button
-            onClick={() => {
-              if (isSongPurchased(currentSong.id)) {
-                openDownloadModal(currentSong);
-              } else {
-                setSongToBuy(currentSong);
-                setIsDemoLimitModalOpen(true);
-              }
-            }}
-            className="p-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95 transition-transform cursor-pointer"
-            title={isSongPurchased(currentSong.id) ? 'Tải ngay' : 'Mua & Tải'}
-          >
-            <Download className="w-5 h-5" />
-          </button>
+          {(() => {
+            const canDownloadFreeOrBought =
+              (!currentSong.isAlbumTrack && (currentSong.price ?? 0) <= 0) ||
+              isSongPurchased(currentSong.id);
+            return (
+              <button
+                onClick={() => {
+                  if (canDownloadFreeOrBought) {
+                    openDownloadModal(currentSong);
+                  } else {
+                    setSongToBuy(currentSong);
+                    setIsDemoLimitModalOpen(true);
+                  }
+                }}
+                className="p-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95 transition-transform cursor-pointer"
+                title={canDownloadFreeOrBought ? 'Tải ngay' : 'Mua & Tải'}
+              >
+                <Download className="w-5 h-5" />
+              </button>
+            );
+          })()}
 
           {/* 5: Queue / Playlist icon */}
           <button

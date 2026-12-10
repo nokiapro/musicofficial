@@ -64,6 +64,7 @@ export const DesktopSongListView: React.FC = () => {
   const tableBodyRef = useRef<HTMLTableSectionElement | null>(null);
   const [scrollTrigger, setScrollTrigger] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
+  const [pricingFilter, setPricingFilter] = useState<'all' | 'free' | 'paid'>('all');
 
   const handleToggleMenu = (e: React.MouseEvent, songId: string) => {
     e.stopPropagation();
@@ -126,14 +127,28 @@ export const DesktopSongListView: React.FC = () => {
     };
   }, [activeMenuSongId]);
 
+  const isFreeSong = (s: Pick<Song, 'price' | 'isAlbumTrack'>) =>
+    !s.isAlbumTrack && (s.price ?? 0) <= 0;
+
   // Sort alphabetically A -> Z
-  const sortedSongs = [...songs].sort((a, b) =>
+  const allSortedSongs = [...songs].sort((a, b) =>
     a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' })
   );
 
+  const freeCount = allSortedSongs.filter((s) => isFreeSong(s)).length;
+  const paidSongsList = allSortedSongs.filter((s) => !isFreeSong(s));
+  const paidCount = paidSongsList.length;
+  const purchasedCount = paidSongsList.filter((s) => isSongPurchased(s.id)).length;
+  const unpurchasedCount = Math.max(0, paidCount - purchasedCount);
+
+  const sortedSongs =
+    pricingFilter === 'free'
+      ? allSortedSongs.filter((s) => isFreeSong(s))
+      : pricingFilter === 'paid'
+      ? paidSongsList
+      : allSortedSongs;
+
   const totalSongs = sortedSongs.length;
-  const purchasedCount = sortedSongs.filter((s) => isSongPurchased(s.id)).length;
-  const unpurchasedCount = Math.max(0, totalSongs - purchasedCount);
 
   const ITEMS_PER_PAGE = 20;
   const totalPages = Math.max(1, Math.ceil(totalSongs / ITEMS_PER_PAGE));
@@ -225,7 +240,7 @@ export const DesktopSongListView: React.FC = () => {
               Danh Sách Bài Hát
             </h1>
             <p className="text-xs text-white/55 mt-1 tabular-nums">
-              Tổng cộng <span className="text-white/90 font-semibold">{totalSongs}</span> bài hát • Đã mua: <span className="text-emerald-400 font-bold">{purchasedCount} bài</span> • Chưa mua: <span className="text-amber-400 font-bold">{unpurchasedCount} bài</span>
+              Tổng <span className="text-white/90 font-semibold">{allSortedSongs.length}</span> bài • Miễn phí: <span className="text-cyan-400 font-bold">{freeCount}</span> • Trả phí: <span className="text-amber-300 font-bold">{paidCount}</span> <span className="text-white/40">(</span>Đã mua: <span className="text-emerald-400 font-bold">{purchasedCount}</span> · Chưa mua: <span className="text-amber-400 font-bold">{unpurchasedCount}</span><span className="text-white/40">)</span>
             </p>
           </div>
 
@@ -278,8 +293,49 @@ export const DesktopSongListView: React.FC = () => {
           </div>
         </div>
 
-        {/* MP3 & WAV Audio Format Switcher */}
-        <div className="flex items-center gap-2">
+        {/* Filter Miễn phí / Trả phí + MP3 & WAV Audio Format Switcher */}
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center p-1 bg-black/30 rounded-2xl border border-white/[0.08] text-xs shadow-inner gap-0.5">
+            <button
+              onClick={() => {
+                setPricingFilter('all');
+                setCurrentPage(1);
+              }}
+              style={pricingFilter === 'all' ? { backgroundColor: 'var(--color-accent)' } : undefined}
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                pricingFilter === 'all' ? 'text-white shadow-md' : 'text-white/55 hover:text-white'
+              }`}
+            >
+              Tất cả ({allSortedSongs.length})
+            </button>
+            <button
+              onClick={() => {
+                setPricingFilter('free');
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                pricingFilter === 'free'
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'text-cyan-300/80 hover:text-cyan-300'
+              }`}
+            >
+              Miễn phí ({freeCount})
+            </button>
+            <button
+              onClick={() => {
+                setPricingFilter('paid');
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                pricingFilter === 'paid'
+                  ? 'bg-amber-500 text-black shadow-md'
+                  : 'text-amber-300/80 hover:text-amber-300'
+              }`}
+            >
+              Trả phí ({paidCount})
+            </button>
+          </div>
+
           <div className="flex items-center p-1 bg-black/30 rounded-2xl border border-white/[0.08] text-xs shadow-inner">
             <button
               onClick={() => setPreferredAudioFormat('MP3')}
@@ -343,7 +399,8 @@ export const DesktopSongListView: React.FC = () => {
                   const globalIndex = startIndex + idx;
                   const isCurrent = currentSong?.id === song.id;
                   const isCurrentPlaying = isCurrent && isPlaying;
-                  const isPurchased = isSongPurchased(song.id);
+                  const isFree = isFreeSong(song);
+                  const isPurchased = !isFree && isSongPurchased(song.id);
                   const activeFormat = songFormatMap[song.id] || preferredAudioFormat;
 
                   return (
@@ -485,7 +542,12 @@ export const DesktopSongListView: React.FC = () => {
 
                       {/* 7: MUA */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {isPurchased ? (
+                        {isFree ? (
+                          <span className="px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap shrink-0">
+                            <CheckCircle className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                            <span className="whitespace-nowrap">Miễn phí</span>
+                          </span>
+                        ) : isPurchased ? (
                           <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap shrink-0">
                             <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                             <span className="whitespace-nowrap">Đã mua</span>
@@ -497,7 +559,7 @@ export const DesktopSongListView: React.FC = () => {
                               setIsDemoLimitModalOpen(true);
                             }}
                             className="px-3 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-black border border-amber-500/35 text-xs font-bold transition-all shadow-sm cursor-pointer inline-flex items-center justify-center gap-1.5 active:scale-95 whitespace-nowrap shrink-0"
-                            title="Bấm để mua bản quyền full bài hát"
+                            title={`Mua bản quyền full (${(song.price ?? 20000).toLocaleString('vi-VN')} đ)`}
                           >
                             <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
                             <span className="whitespace-nowrap">Chưa mua</span>
@@ -533,7 +595,8 @@ export const DesktopSongListView: React.FC = () => {
         {activeMenuSongId && menuPosition && typeof document !== 'undefined' && (() => {
           const targetSong = sortedSongs.find((s) => s.id === activeMenuSongId);
           if (!targetSong) return null;
-          const isTargetPurchased = isSongPurchased(targetSong.id);
+          const isTargetFree = isFreeSong(targetSong);
+          const isTargetPurchased = isTargetFree || isSongPurchased(targetSong.id);
           const isTargetLiked = likedSongIds.includes(targetSong.id);
 
           return createPortal(

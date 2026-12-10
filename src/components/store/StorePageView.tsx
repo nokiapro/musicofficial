@@ -29,9 +29,23 @@ export const StorePageView: React.FC = () => {
   } = useMusic();
 
   const [activeTab, setActiveTab] = useState<'catalog' | 'owned'>('catalog');
+  const [pricingFilter, setPricingFilter] = useState<'all' | 'paid' | 'free'>('all');
 
-  const ownedSongs = songs.filter((s) => isSongPurchased(s.id));
-  const rawList = activeTab === 'catalog' ? songs : ownedSongs;
+  const isFreeSong = (song: { price?: number; isAlbumTrack?: boolean }) =>
+    !song.isAlbumTrack && (song.price ?? 0) <= 0;
+
+  const freeSongs = songs.filter((s) => isFreeSong(s));
+  const paidSongs = songs.filter((s) => !isFreeSong(s));
+  const ownedSongs = paidSongs.filter((s) => isSongPurchased(s.id));
+
+  const rawList =
+    activeTab === 'owned'
+      ? ownedSongs
+      : pricingFilter === 'free'
+      ? freeSongs
+      : pricingFilter === 'paid'
+      ? paidSongs
+      : songs;
 
   // Sort alphabetically A -> Z by song title
   const sortedSongs = [...rawList].sort((a, b) =>
@@ -48,14 +62,14 @@ export const StorePageView: React.FC = () => {
     nextBatchSize,
     loadMore,
     sentinelRef,
-  } = useInfinitePagination(sortedSongs, { pageSize: 10, resetKey: `store-${activeTab}` });
+  } = useInfinitePagination(sortedSongs, { pageSize: 10, resetKey: `store-${activeTab}-${pricingFilter}` });
 
   return (
     <div className="space-y-6 pb-20 select-none">
 
       {/* Tabs */}
-      <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-        <div className="flex items-center p-1 bg-black/30 rounded-2xl border border-white/[0.08] gap-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
+        <div className="flex items-center p-1 bg-black/30 rounded-2xl border border-white/[0.08] gap-1 w-fit">
           <button
             onClick={() => setActiveTab('catalog')}
             style={activeTab === 'catalog' ? { backgroundColor: 'var(--color-accent)' } : undefined}
@@ -79,6 +93,41 @@ export const StorePageView: React.FC = () => {
             Bài Hát Đã Mua ({ownedSongs.length})
           </button>
         </div>
+
+        {activeTab === 'catalog' && (
+          <div className="flex items-center p-1 bg-black/30 rounded-2xl border border-white/[0.08] gap-1 w-fit text-xs">
+            <button
+              onClick={() => setPricingFilter('all')}
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                pricingFilter === 'all'
+                  ? 'bg-white/15 text-white shadow'
+                  : 'text-white/55 hover:text-white'
+              }`}
+            >
+              Tất cả ({songs.length})
+            </button>
+            <button
+              onClick={() => setPricingFilter('paid')}
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                pricingFilter === 'paid'
+                  ? 'bg-amber-500 text-black shadow'
+                  : 'text-amber-300/80 hover:text-amber-300 hover:bg-amber-500/10'
+              }`}
+            >
+              Trả phí ({paidSongs.length})
+            </button>
+            <button
+              onClick={() => setPricingFilter('free')}
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                pricingFilter === 'free'
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'text-emerald-300/80 hover:text-emerald-300 hover:bg-emerald-500/10'
+              }`}
+            >
+              Miễn phí ({freeSongs.length})
+            </button>
+          </div>
+        )}
       </div>
 
       {/* List / Table View */}
@@ -106,7 +155,9 @@ export const StorePageView: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-white/[0.05] text-sm">
                 {visibleSongs.map((song, index) => {
-                  const isPurchased = isSongPurchased(song.id);
+                  const isFree = isFreeSong(song);
+                  const isPurchased = !isFree && isSongPurchased(song.id);
+                  const hasDownloadAccess = isFree || isPurchased;
                   const isCurrent = currentSong?.id === song.id;
                   const isCurrentPlaying = isCurrent && isPlaying;
                   const globalIdx = index;
@@ -214,13 +265,26 @@ export const StorePageView: React.FC = () => {
                       </td>
 
                       {/* Giá bản quyền */}
-                      <td className="py-3.5 px-4 text-center font-mono font-bold text-amber-300 whitespace-nowrap tabular-nums">
-                        <span className="whitespace-nowrap">{(song.price ?? 20000).toLocaleString('vi-VN')}&nbsp;đ</span>
+                      <td className="py-3.5 px-4 text-center font-mono font-bold whitespace-nowrap tabular-nums">
+                        {isFree ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold font-sans">
+                            Miễn phí · 0 đ
+                          </span>
+                        ) : (
+                          <span className="whitespace-nowrap text-amber-300">
+                            {(song.price ?? 20000).toLocaleString('vi-VN')}&nbsp;đ
+                          </span>
+                        )}
                       </td>
 
                       {/* MUA */}
                       <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                        {isPurchased ? (
+                        {isFree ? (
+                          <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-bold text-xs inline-flex items-center gap-1 shadow-sm">
+                            <CheckCircle className="w-3.5 h-3.5" />
+                            <span>Miễn phí</span>
+                          </span>
+                        ) : isPurchased ? (
                           <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 font-bold text-xs inline-flex items-center gap-1 shadow-sm">
                             <CheckCircle className="w-3.5 h-3.5" />
                             <span>Đã mua</span>
@@ -241,7 +305,7 @@ export const StorePageView: React.FC = () => {
 
                       {/* TẢI VỀ */}
                       <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                        {isPurchased ? (
+                        {hasDownloadAccess ? (
                           <button
                             onClick={() => openDownloadModal(song)}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition-colors active:scale-95 cursor-pointer"
