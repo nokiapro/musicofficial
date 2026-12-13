@@ -1,6 +1,7 @@
 import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo, runTransaction } from 'firebase/database';
 import { rtdb, auth, getLazyFirestore } from './firebase';
 import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification } from '../types/music';
+import { normalizeAudioUrl } from '../utils/audioUrlUtils';
 
 // Recursively strips all undefined properties from objects/arrays so Firebase never throws "value argument contains undefined"
 export function cleanForFirebase<T = any>(obj: any): T {
@@ -329,10 +330,10 @@ export function sanitizeSong(raw: any, idFallback: string): Song {
     lrcUrl: raw?.lrcUrl || '',
     coverImage: normalizeLegacyLogoUrl(raw?.coverImage),
     coverGradient: raw?.coverGradient || 'from-purple-600 to-indigo-800',
-    demoUrl: raw?.demoUrl || '',
-    mp3_128Url: raw?.mp3_128Url || '',
-    mp3Url: raw?.mp3Url || '',
-    wavUrl: raw?.wavUrl || '',
+    demoUrl: normalizeAudioUrl(raw?.demoUrl) || '',
+    mp3_128Url: normalizeAudioUrl(raw?.mp3_128Url) || '',
+    mp3Url: normalizeAudioUrl(raw?.mp3Url) || '',
+    wavUrl: normalizeAudioUrl(raw?.wavUrl) || '',
     playCount: safePlayCount,
     likesCount: typeof raw?.likesCount === 'number' ? raw.likesCount : (raw?.likesCount ? Number(raw?.likesCount) : 0),
     releaseDate: raw?.releaseDate || '2026',
@@ -374,11 +375,12 @@ export function sanitizeAlbum(raw: any, idFallback: string): ExclusiveAlbum {
   ];
 
   const fixAudioUrl = (url: any, idx: number) => {
-    if (!url || typeof url !== 'string' || !url.trim() || url.includes('/demo1.mp3') || url.includes('/demo2.mp3') || url.includes('/demo3.mp3')) {
+    const normalized = normalizeAudioUrl(url);
+    if (!normalized || normalized.includes('/demo1.mp3') || normalized.includes('/demo2.mp3') || normalized.includes('/demo3.mp3')) {
       const track = fallbackAudioTracks[idx % fallbackAudioTracks.length];
       return `https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/${track}`;
     }
-    return url.trim();
+    return normalized;
   };
 
   const sanitizedSongs: AlbumSong[] = songsList.map((s: any, idx: number) => {
@@ -464,7 +466,10 @@ export const MusicService = {
             const result: Record<string, { mp3Url?: string; wavUrl?: string }> = {};
             Object.entries(val).forEach(([id, item]: [string, any]) => {
               if (item && (item.mp3Url || item.wavUrl)) {
-                result[id] = { mp3Url: item.mp3Url || '', wavUrl: item.wavUrl || '' };
+                result[id] = {
+                  mp3Url: normalizeAudioUrl(item.mp3Url) || '',
+                  wavUrl: normalizeAudioUrl(item.wavUrl) || '',
+                };
               }
             });
             onUpdate(result);
@@ -565,7 +570,10 @@ export const MusicService = {
           const val = snap.val();
           Object.entries(val).forEach(([id, item]: [string, any]) => {
             if (item && (item.mp3Url || item.wavUrl)) {
-              result[id] = { mp3Url: item.mp3Url || '', wavUrl: item.wavUrl || '' };
+              result[id] = {
+                mp3Url: normalizeAudioUrl(item.mp3Url) || '',
+                wavUrl: normalizeAudioUrl(item.wavUrl) || '',
+              };
             }
           });
           loadedAll = true;
@@ -579,7 +587,10 @@ export const MusicService = {
           docsSnap.forEach((d: any) => {
             const val = d.data();
             if (val && (val.mp3Url || val.wavUrl)) {
-              result[d.id] = { mp3Url: val.mp3Url || '', wavUrl: val.wavUrl || '' };
+              result[d.id] = {
+                mp3Url: normalizeAudioUrl(val.mp3Url) || '',
+                wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+              };
             }
           });
         } catch (e) {}
@@ -597,7 +608,10 @@ export const MusicService = {
           const snap = await get(ref(rtdb, `song_masters/${songId}`));
           if (snap.exists() && snap.val()) {
             const val = snap.val();
-            result[songId] = { mp3Url: val.mp3Url || '', wavUrl: val.wavUrl || '' };
+            result[songId] = {
+              mp3Url: normalizeAudioUrl(val.mp3Url) || '',
+              wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+            };
             return;
           }
         } catch (e) {}
@@ -614,7 +628,10 @@ export const MusicService = {
               const fsSnap = await getDoc(doc(db, 'song_masters', songId));
               if (fsSnap.exists()) {
                 const val = fsSnap.data();
-                result[songId] = { mp3Url: val.mp3Url || '', wavUrl: val.wavUrl || '' };
+                result[songId] = {
+                  mp3Url: normalizeAudioUrl(val.mp3Url) || '',
+                  wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+                };
               }
             } catch (e) {}
           })
@@ -631,7 +648,10 @@ export const MusicService = {
       const snap = await get(ref(rtdb, `song_masters/${songId}`));
       if (snap.exists() && snap.val()) {
         const val = snap.val();
-        return { mp3Url: val.mp3Url || '', wavUrl: val.wavUrl || '' };
+        return {
+          mp3Url: normalizeAudioUrl(val.mp3Url) || '',
+          wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+        };
       }
     } catch (e) {}
     try {
@@ -639,7 +659,10 @@ export const MusicService = {
       const fsSnap = await getDoc(doc(db, 'song_masters', songId));
       if (fsSnap.exists()) {
         const val = fsSnap.data();
-        return { mp3Url: val.mp3Url || '', wavUrl: val.wavUrl || '' };
+        return {
+          mp3Url: normalizeAudioUrl(val.mp3Url) || '',
+          wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+        };
       }
     } catch (e) {}
     return null;

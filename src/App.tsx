@@ -7,6 +7,7 @@ import React, { Suspense, lazy } from 'react';
 import { MusicProvider, useMusic } from './context/MusicContext';
 import { LazyModalSlot } from './components/common/LazyModalSlot';
 import { NewSongToast } from './components/common/NewSongToast';
+import { PlaybackNoticeToast } from './components/common/PlaybackNoticeToast';
 
 const DesktopAppLayout = lazy(() =>
   import('./components/desktop/DesktopAppLayout').then((m) => ({ default: m.DesktopAppLayout }))
@@ -96,6 +97,7 @@ const MainAppContent: React.FC = () => {
       </Suspense>
 
       <NewSongToast />
+      <PlaybackNoticeToast />
 
       {/* Lazy Global Modals (only download & mount once actually opened) */}
       <Suspense fallback={null}>

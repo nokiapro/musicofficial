@@ -33,6 +33,7 @@ import {
   KeyRound,
   Search,
   AlertTriangle,
+  Wrench,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { Song, AppUser, AudioFormat } from '../../types/music';
@@ -42,11 +43,13 @@ import { MusicService } from '../../services/musicService';
 import { AdminCuratedAlbumsTab } from './AdminCuratedAlbumsTab';
 import { AdminArtistBiosTab } from './AdminArtistBiosTab';
 import { AdminApiKeysTab } from './AdminApiKeysTab';
+import { AdminAudioLinksModal } from './AdminAudioLinksModal';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
 import { ArtistNames } from '../common/ArtistNames';
 import { ARTIST_DEFAULT_COVER_URL, normalizeArtistKey, parseArtistNames } from '../../utils/artistUtils';
+import { normalizeAudioUrl } from '../../utils/audioUrlUtils';
 
 export const AdminPageView: React.FC = () => {
   const {
@@ -214,6 +217,7 @@ export const AdminPageView: React.FC = () => {
 
   // Song Add/Edit Modal State
   const [isSongModalOpen, setIsSongModalOpen] = useState(false);
+  const [isAudioLinksModalOpen, setIsAudioLinksModalOpen] = useState(false);
   const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [editingSongId, setEditingSongId] = useState<string | null>(null);
@@ -627,10 +631,10 @@ export const AdminPageView: React.FC = () => {
             pricingType: resolvedSongPrice <= 0 ? 'free' : 'paid',
             playCount: numPlayCount,
             plays: `${numPlayCount.toLocaleString('vi-VN')} lượt nghe`,
-            demoUrl: demoUrl.trim() || '',
-            mp3_128Url: mp3128Url.trim() || '',
-            mp3Url: mp3Url.trim() || '',
-            wavUrl: wavUrl.trim() || '',
+            demoUrl: normalizeAudioUrl(demoUrl),
+            mp3_128Url: normalizeAudioUrl(mp3128Url),
+            mp3Url: normalizeAudioUrl(mp3Url),
+            wavUrl: normalizeAudioUrl(wavUrl),
             lrcUrl: lrcType === 'link' ? lrcUrl.trim() : '',
             lrcRaw: lrcType === 'text' ? lrcRaw : '',
             lyrics: parsedLyrics,
@@ -673,10 +677,10 @@ export const AdminPageView: React.FC = () => {
           pricingType: resolvedSongPrice <= 0 ? 'free' : 'paid',
           playCount: numPlayCount,
           plays: `${numPlayCount.toLocaleString('vi-VN')} lượt nghe`,
-          demoUrl: demoUrl.trim() || '',
-          mp3_128Url: mp3128Url.trim() || '',
-          mp3Url: mp3Url.trim() || '',
-          wavUrl: wavUrl.trim() || '',
+          demoUrl: normalizeAudioUrl(demoUrl),
+          mp3_128Url: normalizeAudioUrl(mp3128Url),
+          mp3Url: normalizeAudioUrl(mp3Url),
+          wavUrl: normalizeAudioUrl(wavUrl),
           lrcUrl: lrcType === 'link' ? lrcUrl.trim() : '',
           lrcRaw: lrcType === 'text' ? lrcRaw : '',
           lyrics: parsedLyrics,
@@ -965,6 +969,17 @@ export const AdminPageView: React.FC = () => {
                   <span>{isSeeding ? 'Đang nạp...' : 'Nạp 3 Bài Mẫu'}</span>
                 </button>
               )}
+
+              {/* Check & Fix Audio Links Button */}
+              <button
+                type="button"
+                onClick={() => setIsAudioLinksModalOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-amber-600/90 hover:bg-amber-500 text-white text-xs font-bold shadow-md transition-transform active:scale-95 cursor-pointer"
+                title="Quét toàn bộ link bài hát để phát hiện link chết (401/404) và sửa hàng loạt"
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                <span className="truncate">Kiểm Tra Link Nhạc</span>
+              </button>
 
               {/* Add New Song Button */}
               <button
@@ -3253,6 +3268,12 @@ service firebase.storage {
           </div>
         </div>
       )}
+
+      <AdminAudioLinksModal
+        isOpen={isAudioLinksModalOpen}
+        onClose={() => setIsAudioLinksModalOpen(false)}
+        onEditSong={handleOpenEditModal}
+      />
     </div>
   );
 };

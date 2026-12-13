@@ -1,4 +1,13 @@
 import { Song } from '../types/music';
+import { normalizeAudioUrl } from '../utils/audioUrlUtils';
+
+export interface AudioPlaybackErrorInfo {
+  reason: string;
+  url: string | null;
+  mediaErrorCode?: number;
+  isSourceDead?: boolean;
+  triedCount: number;
+}
 
 /**
  * AudioEngine - Pure High-Fidelity Audio Architecture
@@ -8,10 +17,11 @@ import { Song } from '../types/music';
  * dynamic range compression, soft-limiters, or dual-gain attenuation.
  *
  * Includes resilient mobile background playback recovery:
+ * - Ordered candidate URL fallback on the same track before failing
  * - Next-track HTTP preloading to prevent silence gaps between tracks
  * - Network stall / buffering watchdog & auto-recovery
  * - Online reconnection resume
- * - Error propagation to allow auto-skip instead of silent freezes
+ * - Error propagation to allow auto-skip or clean user notification
  */
 export class AudioEngine {
   private audioElement: HTMLAudioElement | null = null;
@@ -24,9 +34,12 @@ export class AudioEngine {
   private playbackRate: number = 1.0;
   private crossfadeDuration: number = 0; // In seconds
   private currentUrl: string | null = null;
+  private candidateUrls: string[] = [];
+  private candidateIndex: number = 0;
+  private onDurationLoadedCallback: ((dur: number) => void) | undefined = undefined;
   private wakeLock: any = null;
   private onEndedCallback: (() => void) | null = null;
-  private onErrorCallback: ((err: any) => void) | null = null;
+  private onErrorCallback: ((err: AudioPlaybackErrorInfo) => void) | null = null;
 
   private isManualPause: boolean = false;
   private wasInterrupted: boolean = false;
@@ -223,6 +236,41 @@ export class AudioEngine {
     }
   }
 
+  private switchToNextCandidate(reason: string): boolean {
+    if (!this.audioElement || !this.isPlaying || this.isManualPause) return false;
+    const nextIdx = this.candidateIndex + 1;
+    if (nextIdx >= this.candidateUrls.length) return false;
+
+    const nextUrl = this.candidateUrls[nextIdx];
+    this.candidateIndex = nextIdx;
+    this.currentUrl = nextUrl;
+    this.recoveryAttempts = 0;
+    this.lastTimeUpdateAt = Date.now();
+    this.lastObservedAudioTime = 0;
+    this.clearRecoveryTimers();
+
+    const gen = this.playGeneration;
+    try {
+      this.audioElement.src = nextUrl;
+      this.audioElement.currentTime = 0;
+      this.audioElement.playbackRate = this.playbackRate;
+      this.audioElement.defaultPlaybackRate = this.playbackRate;
+      this.audioElement.volume = this.isMuted ? 0 : this.volume;
+      this.audioElement.play().catch((err) => {
+        if (err?.name === 'AbortError' || this.playGeneration !== gen) return;
+        if (err?.name === 'NotAllowedError') {
+          this.isPlaying = false;
+          this.stopWatchdog();
+          return;
+        }
+        this.attemptStreamRecovery(`fallback-rejected:${reason}`);
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private attemptStreamRecovery(reason: string) {
     if (!this.isPlaying || this.isManualPause || !this.audioElement || !this.currentUrl) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -230,11 +278,38 @@ export class AudioEngine {
       return;
     }
 
-    if (this.recoveryAttempts >= 2) {
+    const mediaErrorCode = this.audioElement.error?.code;
+    const isSourceDead =
+      mediaErrorCode === 4 /* MEDIA_ERR_SRC_NOT_SUPPORTED */ ||
+      reason === 'media-error-dead-source';
+
+    // Immediately switch to the next fallback URL on the same track if current URL failed permanently (or stalled/errored once)
+    if (isSourceDead || this.recoveryAttempts >= 1) {
+      if (this.switchToNextCandidate(reason)) {
+        return;
+      }
+    }
+
+    // For dead source (HTTP 401/403/404 / unsupported codec) with no fallback left, don't stall for 2+ seconds
+    const maxRetries = isSourceDead ? 0 : 2;
+
+    if (this.recoveryAttempts >= maxRetries) {
+      if (this.switchToNextCandidate(reason)) {
+        return;
+      }
       console.warn(`Audio stream failed after retries (${reason}):`, this.currentUrl);
+      const failedUrl = this.currentUrl;
+      const triedCount = Math.max(1, this.candidateIndex + 1);
       this.recoveryAttempts = 0;
+      this.stopWatchdog();
       if (this.onErrorCallback) {
-        this.onErrorCallback(new Error(`Stream failed (${reason})`));
+        this.onErrorCallback({
+          reason,
+          url: failedUrl,
+          mediaErrorCode,
+          isSourceDead,
+          triedCount,
+        });
       }
       return;
     }
@@ -272,7 +347,11 @@ export class AudioEngine {
         });
       } catch (e) {
         if (this.playGeneration === gen && this.onErrorCallback) {
-          this.onErrorCallback(e);
+          this.onErrorCallback({
+            reason: 'recovery-exception',
+            url: urlToRecover,
+            triedCount: Math.max(1, this.candidateIndex + 1),
+          });
         }
       }
     }, 900);
@@ -315,11 +394,8 @@ export class AudioEngine {
    */
   public preloadUrl(url?: string) {
     if (typeof window === 'undefined' || !url || !url.trim()) return;
-    const cleanUrl = url.trim();
-    if (cleanUrl === this.currentUrl || cleanUrl === this.preloadedUrl) return;
-    if (cleanUrl.toLowerCase().startsWith('javascript:') || cleanUrl.toLowerCase().startsWith('data:text/html')) {
-      return;
-    }
+    const cleanUrl = normalizeAudioUrl(url);
+    if (!cleanUrl || cleanUrl === this.currentUrl || cleanUrl === this.preloadedUrl) return;
 
     try {
       if (!this.preloadAudioElement) {
@@ -386,11 +462,18 @@ export class AudioEngine {
       });
 
       this.audioElement.addEventListener('error', (e) => {
-        console.warn('Audio playback notice:', e);
+        const mediaErrCode = this.audioElement?.error?.code;
+        console.warn('Audio playback notice:', mediaErrCode, e);
         if (this.isPlaying && !this.isManualPause) {
-          this.attemptStreamRecovery('media-error');
+          this.attemptStreamRecovery(mediaErrCode === 4 ? 'media-error-dead-source' : 'media-error');
         } else if (this.onErrorCallback) {
-          this.onErrorCallback(e);
+          this.onErrorCallback({
+            reason: 'media-error-idle',
+            url: this.currentUrl,
+            mediaErrorCode: mediaErrCode,
+            isSourceDead: mediaErrCode === 4,
+            triedCount: Math.max(1, this.candidateIndex + 1),
+          });
         }
       });
     }
@@ -427,7 +510,7 @@ export class AudioEngine {
     return AudioEngine.calculateDurationFromUrl(url);
   }
 
-  public setOnError(cb: ((err: any) => void) | null) {
+  public setOnError(cb: ((err: AudioPlaybackErrorInfo) => void) | null) {
     this.onErrorCallback = cb;
   }
 
@@ -435,21 +518,57 @@ export class AudioEngine {
     return this.currentUrl;
   }
 
-  public playUrl(url?: string, onDurationLoaded?: (dur: number) => void, forceRestart: boolean = false) {
-    if (!url || !url.trim()) {
-      this.pause();
-      this.currentUrl = null;
-      return;
+  public isPlayingAnyOf(urls: string[]): boolean {
+    if (!this.currentUrl || urls.length === 0) return false;
+    return urls.some((u) => normalizeAudioUrl(u) === this.currentUrl);
+  }
+
+  public appendFallbackUrls(urls: string[]) {
+    for (const raw of urls) {
+      const normalized = normalizeAudioUrl(raw);
+      if (normalized && !this.candidateUrls.includes(normalized)) {
+        this.candidateUrls.push(normalized);
+      }
+    }
+  }
+
+  public playUrl(
+    urlOrUrls?: string | string[],
+    onDurationLoaded?: (dur: number) => void,
+    forceRestart: boolean = false
+  ) {
+    const rawList = Array.isArray(urlOrUrls) ? urlOrUrls : urlOrUrls ? [urlOrUrls] : [];
+    const normalizedCandidates: string[] = [];
+    for (const item of rawList) {
+      const clean = normalizeAudioUrl(item);
+      if (clean && !normalizedCandidates.includes(clean)) {
+        normalizedCandidates.push(clean);
+      }
     }
 
-    const cleanUrl = url.trim();
-    if (cleanUrl.toLowerCase().startsWith('javascript:') || cleanUrl.toLowerCase().startsWith('data:text/html')) {
-      console.warn('Blocked unsafe audio URL protocol');
+    if (normalizedCandidates.length === 0) {
+      this.pause();
+      this.currentUrl = null;
+      this.candidateUrls = [];
+      this.candidateIndex = 0;
+      if (this.onErrorCallback) {
+        this.onErrorCallback({
+          reason: 'empty-url',
+          url: null,
+          isSourceDead: true,
+          triedCount: 0,
+        });
+      }
       return;
     }
 
     const audio = this.initAudioElement();
-    const isDifferentTrack = this.currentUrl !== cleanUrl;
+    const firstUrl = normalizedCandidates[0];
+    const isDifferentTrack = this.currentUrl !== firstUrl;
+
+    this.candidateUrls = normalizedCandidates;
+    this.candidateIndex = 0;
+    this.onDurationLoadedCallback = onDurationLoaded;
 
     this.playGeneration += 1;
     const gen = this.playGeneration;
@@ -461,15 +580,15 @@ export class AudioEngine {
     this.lastTimeUpdateAt = Date.now();
     this.lastObservedAudioTime = 0;
 
-    this.currentUrl = cleanUrl;
+    this.currentUrl = firstUrl;
     this.isPlaying = true;
     this.startWatchdog();
 
     const targetVolume = this.isMuted ? 0 : this.volume;
 
     if (isDifferentTrack || forceRestart) {
-      if (audio.src !== cleanUrl || forceRestart) {
-        audio.src = cleanUrl;
+      if (audio.src !== firstUrl || forceRestart) {
+        audio.src = firstUrl;
       }
       audio.currentTime = 0;
       audio.playbackRate = this.playbackRate;
@@ -527,8 +646,9 @@ export class AudioEngine {
     }
 
     audio.onloadedmetadata = () => {
-      if (onDurationLoaded && audio.duration && isFinite(audio.duration) && audio.duration > 0) {
-        onDurationLoaded(Math.round(audio.duration));
+      const cb = this.onDurationLoadedCallback;
+      if (cb && audio.duration && isFinite(audio.duration) && audio.duration > 0) {
+        cb(Math.round(audio.duration));
       }
     };
   }

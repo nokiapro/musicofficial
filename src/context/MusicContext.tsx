@@ -6,6 +6,14 @@ import { audioEngine } from '../services/audioEngine';
 import { MusicService, mergeDailyCheckInStates, normalizeLegacyLogoUrl, LEGACY_DEMO_ARTIST_IDS, isUntouchedLegacyDemoArtistBio } from '../services/musicService';
 import { calculateDailyCheckInReward, CheckInRewardBreakdown, getVietnamDateParts, getYesterdayVietnamKey } from '../utils/vietnamHolidays';
 import { buildAutoArtistBio, extractCatalogArtists, formatArtistName, normalizeArtistKey, parseArtistNames, songHasArtist } from '../utils/artistUtils';
+import { buildAudioCandidateUrls } from '../utils/audioUrlUtils';
+
+export interface PlaybackNotice {
+  id: number;
+  title: string;
+  message: string;
+  type: 'error' | 'offline';
+}
 
 // Danh sách Super Admin toàn quyền vĩnh viễn
 // Bạn có thể thêm bất kỳ email nào vào mảng này để có toàn quyền như Admin chính!
@@ -245,6 +253,10 @@ interface MusicContextType {
   todayCheckInPreview: CheckInRewardBreakdown;
   nextStreakIfClaimToday: number;
   claimDailyCheckIn: () => Promise<{ success: boolean; message: string; reward?: CheckInRewardBreakdown }>;
+
+  // Playback error / network notice toast
+  playbackNotice: PlaybackNotice | null;
+  dismissPlaybackNotice: () => void;
 }
 
 const MusicContext = createContext<MusicContextType | null>(null);
@@ -499,6 +511,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
   const [activeNewSongToast, setActiveNewSongToast] = useState<ArtistNewSongNotification | null>(null);
   const newSongToastTimerRef = useRef<number | null>(null);
+  const [playbackNotice, setPlaybackNotice] = useState<PlaybackNotice | null>(null);
+  const playbackNoticeTimerRef = useRef<number | null>(null);
   const hasLoadedCatalogSongsRef = useRef<boolean>(false);
   const [purchasedSongIds, setPurchasedSongIds] = useState<string[]>([]);
   const [blockedSongIds, setBlockedSongIds] = useState<string[]>([]);
@@ -998,12 +1012,35 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const activePoolModeRef = useRef<'catalog' | 'album' | 'playlist'>('catalog');
   const exclusiveAlbumsRef = useRef<ExclusiveAlbum[]>(exclusiveAlbums);
   const handleSongEndRef = useRef<() => void>(() => {});
-  const nextSongRef = useRef<() => void>(() => {});
+  const nextSongRef = useRef<(isAutoAdvance?: boolean) => void>(() => {});
   const prevSongRef = useRef<() => void>(() => {});
   const seekToRef = useRef<(seconds: number) => void>(() => {});
   const consecutiveAudioErrorsRef = useRef<number>(0);
+  const isManualSelectionRef = useRef<boolean>(true);
+  const isAdminRef = useRef<boolean>(false);
   const preloadedUrlRef = useRef<string | null>(null);
   const sleepTimerEndAtRef = useRef<number | null>(null);
+
+  const showPlaybackNotice = (title: string, message: string, type: 'error' | 'offline' = 'error') => {
+    if (playbackNoticeTimerRef.current !== null) {
+      window.clearTimeout(playbackNoticeTimerRef.current);
+      playbackNoticeTimerRef.current = null;
+    }
+    const id = Date.now();
+    setPlaybackNotice({ id, title, message, type });
+    playbackNoticeTimerRef.current = window.setTimeout(() => {
+      setPlaybackNotice((cur) => (cur?.id === id ? null : cur));
+      playbackNoticeTimerRef.current = null;
+    }, 6500);
+  };
+
+  const dismissPlaybackNotice = () => {
+    if (playbackNoticeTimerRef.current !== null) {
+      window.clearTimeout(playbackNoticeTimerRef.current);
+      playbackNoticeTimerRef.current = null;
+    }
+    setPlaybackNotice(null);
+  };
 
   useEffect(() => { repeatModeRef.current = repeatMode; }, [repeatMode]);
   useEffect(() => { isShuffleRef.current = isShuffle; }, [isShuffle]);
@@ -1609,6 +1646,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isSuperAdminEmail(currentUser?.email) ||
     (auth.currentUser?.email && isSuperAdminEmail(auth.currentUser.email))
   );
+  isAdminRef.current = isAdmin;
 
   // Automatically remove untouched demo artists and auto-create real artist bios from website songs/albums
   useEffect(() => {
@@ -1680,26 +1718,29 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [currentUser?.uid, isAdmin, purchasedSongIds.join(','), freeSongIdsKey]);
 
-  const resolveAudioUrl = (song: Song | null | undefined, format: 'MP3' | 'WAV', purchased?: boolean) => {
-    if (!song) return '';
+  const resolveAudioCandidates = (
+    song: Song | null | undefined,
+    format: 'MP3' | 'WAV',
+    purchased?: boolean
+  ): string[] => {
+    if (!song) return [];
     const isFree = (song.price ?? 0) <= 0;
-    const isActuallyPurchased = isFree || purchased || song.isPurchased || isSongPurchased(song.id);
-    let url = '';
-    // Security Restriction: If song is NOT purchased and user is NOT admin,
-    // ONLY the public 60-second demo or 128kbps URL is provided. Full 320kbps MP3 / WAV links live in song_masters.
-    if (!isActuallyPurchased && !isAdmin) {
-      url = song.demoUrl || song.mp3_128Url || '';
-    } else {
-      const wantsWav = format === 'WAV' || song.audioFormat === 'WAV';
-      url = wantsWav
-        ? (song.wavUrl || song.mp3Url || song.mp3_128Url || song.demoUrl || '')
-        : (song.mp3Url || song.wavUrl || song.mp3_128Url || song.demoUrl || '');
-    }
-    // Fallback if URL contains obsolete 404 demo1/demo2/demo3 links or is empty
-    if (!url || url.includes('/demo1.mp3') || url.includes('/demo2.mp3') || url.includes('/demo3.mp3')) {
-      return 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3';
-    }
-    return url;
+    const isActuallyPurchased =
+      isFree || Boolean(purchased) || Boolean(song.isPurchased) || isSongPurchased(song.id);
+    const hasFullAccess = isActuallyPurchased || isAdminRef.current;
+    const masterOverride = !song.isAlbumTrack ? songMastersRef.current[song.id] : undefined;
+
+    return buildAudioCandidateUrls({
+      song,
+      preferredFormat: format,
+      hasFullAccess,
+      masterOverride,
+    });
+  };
+
+  const resolveAudioUrl = (song: Song | null | undefined, format: 'MP3' | 'WAV', purchased?: boolean) => {
+    const candidates = resolveAudioCandidates(song, format, purchased);
+    return candidates[0] || '';
   };
 
   const setPreferredAudioFormat = (fmt: 'MP3' | 'WAV') => {
@@ -1708,9 +1749,9 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (currentSong && isPlaying) {
       const activePurchased = isSongPurchased(currentSong.id);
       const songFormat = songFormatMap[currentSong.id] || fmt;
-      const activeUrl = resolveAudioUrl(currentSong, songFormat, activePurchased);
-      if (activeUrl) {
-        audioEngine.playUrl(activeUrl, (dur) => {
+      const activeCandidates = resolveAudioCandidates(currentSong, songFormat, activePurchased);
+      if (activeCandidates.length > 0) {
+        audioEngine.playUrl(activeCandidates, (dur) => {
           if ((!currentSong.duration || currentSong.duration <= 0) && dur > 60) {
             setDuration(dur);
           }
@@ -1796,15 +1837,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (isPlaying && currentSong) {
       const activePurchased = isSongPurchased(currentSong.id);
       const songFormat = songFormatMap[currentSong.id] || preferredAudioFormat;
-      const activeUrl = resolveAudioUrl(currentSong, songFormat, activePurchased);
+      const activeCandidates = resolveAudioCandidates(currentSong, songFormat, activePurchased);
 
-      if (audioEngine.getCurrentUrl() !== activeUrl) {
-        audioEngine.playUrl(activeUrl, (dur) => {
+      if (activeCandidates.length > 0 && !audioEngine.isPlayingAnyOf(activeCandidates)) {
+        audioEngine.playUrl(activeCandidates, (dur) => {
           if (dur > 0) {
             setDuration(dur);
           }
         });
-      } else if (audioEngine.isAudioPaused()) {
+      } else if (audioEngine.isAudioPaused() && audioEngine.getCurrentUrl()) {
         audioEngine.resume().catch(() => {});
       }
     }
@@ -1990,25 +2031,65 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     seekToRef.current = seekTo;
   });
 
-  // Register AudioEngine ended & error listeners to seamlessly play next track and recover from network errors
+  // Register AudioEngine ended & error listeners to seamlessly play next track or report dead links cleanly
   useEffect(() => {
     audioEngine.setOnEnded(() => {
       handleSongEndRef.current();
     });
-    audioEngine.setOnError(() => {
+    audioEngine.setOnError((errInfo) => {
+      const songTitle = currentSongRef.current?.title || 'bài hát này';
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        showPlaybackNotice(
+          'Mất kết nối mạng',
+          `Không thể tải "${songTitle}". Vui lòng kiểm tra kết nối Internet — nhạc sẽ tự tiếp tục khi có mạng.`,
+          'offline'
+        );
         return;
       }
+
+      const detailHint = errInfo?.isSourceDead
+        ? 'Link file nhạc bị lỗi, bị khóa quyền truy cập hoặc không tồn tại (401/404).'
+        : 'Không thể tải luồng âm thanh từ máy chủ lưu trữ.';
+
+      // Nếu người dùng bấm chọn trực tiếp bài hát này -> KHÔNG tự động nhảy sang bài khác gây khó hiểu!
+      if (isManualSelectionRef.current) {
+        consecutiveAudioErrorsRef.current = 0;
+        setIsPlaying(false);
+        const adminTip = isAdminRef.current
+          ? ' Hãy mở Admin -> Quản Lý Bài Hát -> Kiểm Tra & Sửa Link Nhạc để xử lý.'
+          : '';
+        showPlaybackNotice(
+          `Không thể phát "${songTitle}"`,
+          `${detailHint}${adminTip}`,
+          'error'
+        );
+        return;
+      }
+
+      // Nếu đang tự động phát nối tiếp trong danh sách -> thử bỏ qua tối đa 4 bài lỗi liên tiếp
       consecutiveAudioErrorsRef.current += 1;
-      if (consecutiveAudioErrorsRef.current < 3) {
+      if (consecutiveAudioErrorsRef.current < 5) {
+        showPlaybackNotice(
+          `Bỏ qua "${songTitle}"`,
+          `${detailHint} Đang tự động chuyển sang bài kế tiếp...`,
+          'error'
+        );
         window.setTimeout(() => {
           if (audioEngine.isEnginePlaying()) {
-            nextSongRef.current();
+            nextSongRef.current(true);
           }
         }, 650);
       } else {
         consecutiveAudioErrorsRef.current = 0;
         setIsPlaying(false);
+        const adminTip = isAdminRef.current
+          ? ' Vào Admin -> Kiểm Tra & Sửa Link Nhạc để kiểm tra toàn bộ kho link.'
+          : '';
+        showPlaybackNotice(
+          'Tạm dừng phát nhạc',
+          `Nhiều bài hát liên tiếp có link bị lỗi hoặc máy chủ lưu trữ không phản hồi.${adminTip}`,
+          'error'
+        );
       }
     });
     return () => {
@@ -2064,7 +2145,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (currentRepMode === 'one' && currentSongItem) {
       setCurrentTime(0);
       seekTo(0);
-      playSong(currentSongItem, undefined, true);
+      playSong(currentSongItem, undefined, true, true);
       return;
     }
 
@@ -2090,24 +2171,24 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (currentRepMode === 'one') {
           setCurrentTime(0);
           seekTo(0);
-          playSong(currentSongItem, undefined, true);
+          playSong(currentSongItem, undefined, true, true);
           return;
         }
 
         if (isShuffleActive) {
           const chosen = pickNonRepeatingRandom(albumSongs, currentSongItem.id) || albumSongs[0];
-          playSong(chosen);
+          playSong(chosen, undefined, false, true);
           return;
         }
 
         const curIdx = albumSongs.findIndex((s) => s.id === currentSongItem.id);
         if (curIdx !== -1 && curIdx + 1 < albumSongs.length) {
-          playSong(albumSongs[curIdx + 1]);
+          playSong(albumSongs[curIdx + 1], undefined, false, true);
           return;
         }
 
         if (currentRepMode === 'all') {
-          playSong(albumSongs[0]);
+          playSong(albumSongs[0], undefined, false, true);
           return;
         }
 
@@ -2129,7 +2210,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (isShuffleActive) {
       const nextRandom = getRandomSong(true);
       if (nextRandom) {
-        playSong(nextRandom);
+        playSong(nextRandom, undefined, false, true);
         return;
       }
     }
@@ -2139,20 +2220,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (unblockedQueue.length > 0) {
       const next = unblockedQueue[0];
       setQueue((q) => q.filter((s) => s.id !== next.id));
-      playSong(next);
+      playSong(next, undefined, false, true);
       return;
     }
 
     // 4: Phát tiếp tục bài kế tiếp trong active pool
     const curIdx = currentSongItem ? activePool.findIndex((s) => s.id === currentSongItem.id) : -1;
     if (curIdx !== -1 && curIdx + 1 < activePool.length) {
-      playSong(activePool[curIdx + 1]);
+      playSong(activePool[curIdx + 1], undefined, false, true);
       return;
     }
 
     // 5: Hết bài trong playlist/danh sách -> Nếu bật Lặp lại tất cả ('all') thì quay lại đầu
     if (currentRepMode === 'all') {
-      playSong(activePool[0]);
+      playSong(activePool[0], undefined, false, true);
       return;
     }
 
@@ -2161,25 +2242,50 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     seekTo(0);
   };
 
-  const playSong = (song: Song, formatOverride?: 'MP3' | 'WAV', forceRestart: boolean = false) => {
+  const playSong = (
+    song: Song,
+    formatOverride?: 'MP3' | 'WAV',
+    forceRestart: boolean = false,
+    isAutoAdvance: boolean = false
+  ) => {
+    isManualSelectionRef.current = !isAutoAdvance;
+    if (!isAutoAdvance) {
+      consecutiveAudioErrorsRef.current = 0;
+      dismissPlaybackNotice();
+    }
+
     if (formatOverride) {
       setSongFormatMap((prev) => ({ ...prev, [song.id]: formatOverride }));
     }
 
+    // Always merge the latest hydrated catalog & protected master links for this songId
+    const catalogSong = !song.isAlbumTrack
+      ? songsRef.current.find((s) => s.id === song.id)
+      : undefined;
+    const cachedMaster = !song.isAlbumTrack ? songMastersRef.current[song.id] : undefined;
+    const enrichedSong: Song = {
+      ...(catalogSong || {}),
+      ...song,
+      demoUrl: song.demoUrl || catalogSong?.demoUrl || '',
+      mp3_128Url: song.mp3_128Url || catalogSong?.mp3_128Url || '',
+      mp3Url: cachedMaster?.mp3Url || song.mp3Url || catalogSong?.mp3Url || '',
+      wavUrl: cachedMaster?.wavUrl || song.wavUrl || catalogSong?.wavUrl || '',
+    };
+
     const isStayingInPlaylistPool =
       activePoolModeRef.current === 'playlist' &&
       activePlaylistSongsRef.current.length > 0 &&
-      activePlaylistSongsRef.current.some((s) => s.id === song.id);
+      activePlaylistSongsRef.current.some((s) => s.id === enrichedSong.id);
 
     // Ensure active playlist is properly set when playing an album track directly (unless playing inside a mixed personal playlist)
-    if (!isStayingInPlaylistPool && song.isAlbumTrack && song.albumId) {
+    if (!isStayingInPlaylistPool && enrichedSong.isAlbumTrack && enrichedSong.albumId) {
       activePoolModeRef.current = 'album';
       if (
         activePlaylistSongsRef.current.length === 0 ||
-        !activePlaylistSongsRef.current.every((s) => s.albumId === song.albumId) ||
-        !activePlaylistSongsRef.current.some((s) => s.id === song.id)
+        !activePlaylistSongsRef.current.every((s) => s.albumId === enrichedSong.albumId) ||
+        !activePlaylistSongsRef.current.some((s) => s.id === enrichedSong.id)
       ) {
-        const matchedAlbum = (exclusiveAlbumsRef.current.length > 0 ? exclusiveAlbumsRef.current : exclusiveAlbums).find((a) => a.id === song.albumId);
+        const matchedAlbum = (exclusiveAlbumsRef.current.length > 0 ? exclusiveAlbumsRef.current : exclusiveAlbums).find((a) => a.id === enrichedSong.albumId);
         if (matchedAlbum && Array.isArray(matchedAlbum.songs) && matchedAlbum.songs.length > 0) {
           const rawList = matchedAlbum.songs;
           const isNhacTre =
@@ -2226,29 +2332,58 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Reset 5s playback counter for this play session
     hasCountedPlayRef.current = false;
 
-    if (currentSong?.id !== song.id || forceRestart) {
-      if (currentSong && currentSong.id !== song.id) {
+    if (currentSong?.id !== enrichedSong.id || forceRestart) {
+      if (currentSong && currentSong.id !== enrichedSong.id) {
         setHistory((prev) => [currentSong, ...prev.filter((s) => s.id !== currentSong.id)]);
       }
-      setCurrentSong(song);
-      currentSongRef.current = song;
+      setCurrentSong(enrichedSong);
+      currentSongRef.current = enrichedSong;
       setCurrentTime(0);
-      setDuration(song.duration && song.duration > 0 ? song.duration : 210);
+      setDuration(enrichedSong.duration && enrichedSong.duration > 0 ? enrichedSong.duration : 210);
     } else {
-      setCurrentSong(song);
-      currentSongRef.current = song;
+      setCurrentSong(enrichedSong);
+      currentSongRef.current = enrichedSong;
     }
     setIsPlaying(true);
 
     // Track recently played song ID for non-repeating shuffle
-    recentPlayedIdsRef.current = [song.id, ...recentPlayedIdsRef.current.filter((id) => id !== song.id)].slice(0, 50);
+    recentPlayedIdsRef.current = [enrichedSong.id, ...recentPlayedIdsRef.current.filter((id) => id !== enrichedSong.id)].slice(0, 50);
 
-    const activePurchased = isSongPurchased(song.id);
-    const chosenFormat = formatOverride || songFormatMap[song.id] || preferredAudioFormat;
-    const activeUrl = resolveAudioUrl(song, chosenFormat, activePurchased);
+    const activePurchased = isSongPurchased(enrichedSong.id);
+    const isFreeTrack = !enrichedSong.isAlbumTrack && (enrichedSong.price ?? 0) <= 0;
+    const hasFullAccess = isFreeTrack || activePurchased || isAdminRef.current;
+    const chosenFormat = formatOverride || songFormatMap[enrichedSong.id] || preferredAudioFormat;
+    const candidates = resolveAudioCandidates(enrichedSong, chosenFormat, activePurchased);
+
+    // If user is authorized for full master links but they haven't hydrated yet, fetch on-demand right away
+    if (hasFullAccess && !enrichedSong.isAlbumTrack && !enrichedSong.mp3Url && !enrichedSong.wavUrl && currentUser?.uid) {
+      MusicService.fetchSongMasterById(enrichedSong.id)
+        .then((master) => {
+          if (!master || (!master.mp3Url && !master.wavUrl)) return;
+          songMastersRef.current[enrichedSong.id] = master;
+          const updated: Song = {
+            ...enrichedSong,
+            mp3Url: master.mp3Url || enrichedSong.mp3Url || '',
+            wavUrl: master.wavUrl || enrichedSong.wavUrl || '',
+          };
+          setSongs((prev) => prev.map((s) => (s.id === updated.id ? { ...s, mp3Url: updated.mp3Url, wavUrl: updated.wavUrl } : s)));
+          if (currentSongRef.current?.id === updated.id) {
+            setCurrentSong((cur) => (cur && cur.id === updated.id ? { ...cur, mp3Url: updated.mp3Url, wavUrl: updated.wavUrl } : cur));
+            const nextCandidates = resolveAudioCandidates(updated, chosenFormat, activePurchased);
+            if (candidates.length === 0 && nextCandidates.length > 0) {
+              audioEngine.playUrl(nextCandidates, (dur) => {
+                if (dur > 0) setDuration(dur);
+              });
+            } else if (nextCandidates.length > 0) {
+              audioEngine.appendFallbackUrls(nextCandidates);
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
     audioEngine.playUrl(
-      activeUrl,
+      candidates,
       (dur) => {
         if (dur > 0) {
           setDuration(dur);
@@ -2298,7 +2433,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     audioEngine.updatePositionState(target, duration, playbackRate);
   };
 
-  const nextSong = () => {
+  const nextSong = (isAutoAdvance: boolean = false) => {
     const isShuffleActive = isShuffleRef.current;
     const blocked = blockedSongIdsRef.current;
     const currentSongItem = currentSongRef.current;
@@ -2323,13 +2458,13 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         if (isShuffleActive) {
           const chosen = pickNonRepeatingRandom(albumSongs, currentSongItem.id) || albumSongs[0];
-          playSong(chosen);
+          playSong(chosen, undefined, false, isAutoAdvance);
           return;
         }
 
         const curIdx = albumSongs.findIndex((s) => s.id === currentSongItem.id);
         const nextIdx = curIdx !== -1 && curIdx + 1 < albumSongs.length ? curIdx + 1 : 0;
-        playSong(albumSongs[nextIdx]);
+        playSong(albumSongs[nextIdx], undefined, false, isAutoAdvance);
         return;
       }
     }
@@ -2346,7 +2481,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (isShuffleActive) {
       const nextRandom = getRandomSong(true);
       if (nextRandom) {
-        playSong(nextRandom);
+        playSong(nextRandom, undefined, false, isAutoAdvance);
         return;
       }
     }
@@ -2356,19 +2491,19 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (unblockedQueue.length > 0) {
       const next = unblockedQueue[0];
       setQueue((q) => q.filter((s) => s.id !== next.id));
-      playSong(next);
+      playSong(next, undefined, false, isAutoAdvance);
       return;
     }
 
     // 3: Tiếp tục bài kế tiếp trong active pool
     const curIdx = currentSongItem ? activePool.findIndex((s) => s.id === currentSongItem.id) : -1;
     if (curIdx !== -1 && curIdx + 1 < activePool.length) {
-      playSong(activePool[curIdx + 1]);
+      playSong(activePool[curIdx + 1], undefined, false, isAutoAdvance);
       return;
     }
 
     // 4: Đã ở cuối danh sách -> Quay lại bài đầu tiên
-    playSong(activePool[0]);
+    playSong(activePool[0], undefined, false, isAutoAdvance);
   };
 
   const prevSong = () => {
@@ -4321,6 +4456,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         todayCheckInPreview,
         nextStreakIfClaimToday,
         claimDailyCheckIn,
+
+        // Playback Notice
+        playbackNotice,
+        dismissPlaybackNotice,
       }}
     >
       {children}

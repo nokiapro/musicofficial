@@ -544,6 +544,50 @@ function getRequestBaseUrl(req: Request): string {
   return `${proto}://${host}`;
 }
 
+function normalizeAudioUrl(url?: unknown): string {
+  if (typeof url !== 'string') return '';
+  let trimmed = url.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('data:text/html')) {
+    return '';
+  }
+  if (
+    lower.startsWith('http://') &&
+    !lower.startsWith('http://localhost') &&
+    !lower.startsWith('http://127.0.0.1')
+  ) {
+    trimmed = 'https://' + trimmed.slice(7);
+  }
+  const ghBlobMatch = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+  if (ghBlobMatch) {
+    trimmed = `https://raw.githubusercontent.com/${ghBlobMatch[1]}/${ghBlobMatch[2]}/${ghBlobMatch[3]}`;
+  }
+  const gdriveFileMatch = trimmed.match(/^https?:\/\/drive\.google\.com\/file\/d\/([^/?#]+)/i);
+  if (gdriveFileMatch) {
+    trimmed = `https://drive.google.com/uc?export=download&id=${gdriveFileMatch[1]}`;
+  } else {
+    const gdriveOpenMatch = trimmed.match(/^https?:\/\/drive\.google\.com\/open\?id=([^&#]+)/i);
+    if (gdriveOpenMatch) {
+      trimmed = `https://drive.google.com/uc?export=download&id=${gdriveOpenMatch[1]}`;
+    }
+  }
+  if (/^https?:\/\/(www\.)?dropbox\.com\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      parsed.searchParams.delete('dl');
+      parsed.searchParams.set('raw', '1');
+      trimmed = parsed.toString();
+    } catch {
+      trimmed = trimmed.replace(/[?&]dl=0/gi, '?raw=1');
+    }
+  }
+  if (/\s/.test(trimmed)) {
+    trimmed = trimmed.replace(/ /g, '%20');
+  }
+  return trimmed;
+}
+
 function createSignedStreamUrl(
   req: Request,
   opts: {
@@ -562,10 +606,11 @@ function createSignedStreamUrl(
   const grantId = crypto.randomBytes(10).toString('hex');
   const exp = Date.now() + STREAM_TTL_MS;
   const uid = opts.uid || 'guest';
+  const normalizedTarget = normalizeAudioUrl(opts.targetUrl) || opts.targetUrl;
   streamGrantCache.set(grantId, {
     songId: opts.songId,
     quality: opts.quality,
-    url: opts.targetUrl,
+    url: normalizedTarget,
     title: opts.title,
     artists: opts.artists,
     uid,
@@ -582,6 +627,11 @@ function buildStreamUrlsForSong(
   song: ReturnType<typeof sanitizeSongForUser>,
   uid?: string
 ) {
+  const demoTarget = normalizeAudioUrl(song.demoUrl);
+  const mp3128Target = normalizeAudioUrl(song.mp3_128Url);
+  const mp3FullTarget = normalizeAudioUrl(song.mp3Url);
+  const wavTarget = normalizeAudioUrl(song.wavUrl);
+
   const urls: {
     demo: string | null;
     mp3_128: string | null;
@@ -589,43 +639,43 @@ function buildStreamUrlsForSong(
     wav: string | null;
     default: string | null;
   } = {
-    demo: song.demoUrl
+    demo: demoTarget
       ? createSignedStreamUrl(req, {
           songId: song.id,
           quality: 'demo',
-          targetUrl: song.demoUrl,
+          targetUrl: demoTarget,
           title: song.title,
           artists: song.artists,
           uid,
         })
       : null,
-    mp3_128: song.mp3_128Url
+    mp3_128: mp3128Target
       ? createSignedStreamUrl(req, {
           songId: song.id,
           quality: '128',
-          targetUrl: song.mp3_128Url,
+          targetUrl: mp3128Target,
           title: song.title,
           artists: song.artists,
           uid,
         })
       : null,
     mp3_320:
-      song.hasFullAccess && song.mp3Url
+      song.hasFullAccess && mp3FullTarget
         ? createSignedStreamUrl(req, {
             songId: song.id,
             quality: '320',
-            targetUrl: song.mp3Url,
+            targetUrl: mp3FullTarget,
             title: song.title,
             artists: song.artists,
             uid,
           })
         : null,
     wav:
-      song.hasFullAccess && song.wavUrl
+      song.hasFullAccess && wavTarget
         ? createSignedStreamUrl(req, {
             songId: song.id,
             quality: 'wav',
-            targetUrl: song.wavUrl,
+            targetUrl: wavTarget,
             title: song.title,
             artists: song.artists,
             uid,
@@ -905,14 +955,14 @@ function sanitizeSongForUser(
   const isUserBuyer = Boolean(userCtx?.purchasedSongIds.includes(id));
   const hasFullAccess = !isPaid || Boolean(userCtx?.isAdmin) || isUserBuyer;
 
-  const demoUrl = raw?.demoUrl ? String(raw.demoUrl).trim() : null;
-  const mp3_128Url = raw?.mp3_128Url ? String(raw.mp3_128Url).trim() : null;
+  const demoUrl = normalizeAudioUrl(raw?.demoUrl) || null;
+  const mp3_128Url = normalizeAudioUrl(raw?.mp3_128Url) || null;
 
   // Protected 320kbps MP3 & WAV Lossless ONLY exposed when free OR user owns / admin
   const rawFullMp3 = masterRecord?.mp3Url || raw?.mp3Url || '';
   const rawFullWav = masterRecord?.wavUrl || raw?.wavUrl || '';
-  const fullMp3 = hasFullAccess && rawFullMp3 ? String(rawFullMp3).trim() : null;
-  const fullWav = hasFullAccess && rawFullWav ? String(rawFullWav).trim() : null;
+  const fullMp3 = hasFullAccess && rawFullMp3 ? normalizeAudioUrl(rawFullMp3) || null : null;
+  const fullWav = hasFullAccess && rawFullWav ? normalizeAudioUrl(rawFullWav) || null : null;
 
   const audioUrl = hasFullAccess
     ? fullWav || fullMp3 || mp3_128Url || demoUrl || null
@@ -980,10 +1030,10 @@ function sanitizeAlbumSongForUser(
   const isUserBuyer = Boolean(userCtx?.purchasedSongIds.includes(id));
   const hasFullAccess = !isPaid || Boolean(userCtx?.isAdmin) || isUserBuyer;
 
-  const demoUrl = raw?.demoUrl ? String(raw.demoUrl).trim() : null;
-  const mp3_128Url = raw?.mp3_128Url ? String(raw.mp3_128Url).trim() : null;
-  const fullMp3 = hasFullAccess && raw?.mp3Url ? String(raw.mp3Url).trim() : null;
-  const fullWav = hasFullAccess && raw?.wavUrl ? String(raw.wavUrl).trim() : null;
+  const demoUrl = normalizeAudioUrl(raw?.demoUrl) || null;
+  const mp3_128Url = normalizeAudioUrl(raw?.mp3_128Url) || null;
+  const fullMp3 = hasFullAccess && raw?.mp3Url ? normalizeAudioUrl(raw.mp3Url) || null : null;
+  const fullWav = hasFullAccess && raw?.wavUrl ? normalizeAudioUrl(raw.wavUrl) || null : null;
   const audioUrl = hasFullAccess
     ? fullWav || fullMp3 || mp3_128Url || demoUrl || null
     : demoUrl || mp3_128Url || null;
@@ -1730,6 +1780,437 @@ async function startServer() {
   });
 
   // -----------------------------------------------------------------
+  // ADMIN AUDIO LINK DIAGNOSTICS & BULK REPAIR ENDPOINTS
+  // -----------------------------------------------------------------
+  type LinkProbeOutcome = {
+    url: string;
+    ok: boolean;
+    status: number | 'ERR';
+    reason: string;
+    contentType?: string;
+    host?: string;
+  };
+
+  async function probeAudioUrlServer(rawUrl: string): Promise<LinkProbeOutcome> {
+    const normalized = normalizeAudioUrl(rawUrl);
+    if (!normalized) {
+      return { url: rawUrl, ok: false, status: 'ERR', reason: 'Link trống hoặc không hợp lệ' };
+    }
+    let host = '';
+    try {
+      host = new URL(normalized).hostname;
+    } catch {
+      return { url: normalized, ok: false, status: 'ERR', reason: 'Định dạng URL không hợp lệ' };
+    }
+
+    const doProbe = async (method: 'HEAD' | 'GET'): Promise<globalThis.Response> => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 7000);
+      try {
+        return await fetch(normalized, {
+          method,
+          headers: method === 'GET' ? { Range: 'bytes=0-511' } : undefined,
+          redirect: 'follow',
+          signal: ctrl.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      let r = await doProbe('HEAD');
+      if (r.status === 405 || r.status === 501 || r.status === 403) {
+        r = await doProbe('GET');
+      }
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      const cldErr = r.headers.get('x-cld-error') || '';
+      if (!r.ok && r.status !== 206) {
+        return {
+          url: normalized,
+          ok: false,
+          status: r.status,
+          reason: cldErr ? `HTTP ${r.status}: ${cldErr}` : `HTTP ${r.status}`,
+          contentType: ct,
+          host,
+        };
+      }
+      if (ct.includes('text/html') || ct.includes('image/gif')) {
+        return {
+          url: normalized,
+          ok: false,
+          status: r.status,
+          reason: cldErr || `Trả về ${ct} thay vì file âm thanh`,
+          contentType: ct,
+          host,
+        };
+      }
+      return {
+        url: normalized,
+        ok: true,
+        status: r.status,
+        reason: 'OK',
+        contentType: ct,
+        host,
+      };
+    } catch (err: any) {
+      return {
+        url: normalized,
+        ok: false,
+        status: 'ERR',
+        reason: err?.name === 'AbortError' ? 'Timeout (>7s)' : err?.message || 'Lỗi kết nối',
+        host,
+      };
+    }
+  }
+
+  function normalizeTitleMatchKey(str: string): string {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+  }
+
+  app.post('/api/admin/audio-links/check', requireAdminAuth, async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const authHeader = req.headers['authorization'] as string;
+      const idToken = authHeader.slice(7).trim();
+
+      const [songsRes, mastersRes, albumsRes] = await Promise.all([
+        fetchRtdbJson<Record<string, RawSong> | RawSong[]>('songs', idToken),
+        fetchRtdbJson<Record<string, SongMasterRecord>>('song_masters', idToken),
+        fetchRtdbJson<Record<string, any> | any[]>('exclusive_albums', idToken),
+      ]);
+
+      const rawSongsMap = songsRes.ok && songsRes.data ? songsRes.data : {};
+      const mastersMap = mastersRes.ok && mastersRes.data ? mastersRes.data : {};
+      const songEntries: Array<[string, RawSong]> = Array.isArray(rawSongsMap)
+        ? rawSongsMap.map((s, idx): [string, RawSong] => [s?.id || `song-${idx + 1}`, s]).filter(([, s]) => Boolean(s))
+        : Object.entries(rawSongsMap).filter(([, s]) => Boolean(s));
+
+      // Best-effort check of GitHub repository musicofficial folder for exact backup matches
+      let githubFiles: Array<{ name: string; cleanKey: string; url: string }> = [];
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 5000);
+        const ghResp = await fetch(
+          'https://api.github.com/repos/nokiapro/xuankenofficial/contents/musicofficial',
+          { headers: { 'User-Agent': 'XuanKen-Music-Admin' }, signal: ctrl.signal }
+        );
+        clearTimeout(t);
+        if (ghResp.ok) {
+          const items = (await ghResp.json()) as any[];
+          if (Array.isArray(items)) {
+            githubFiles = items
+              .filter((f) => f && typeof f.name === 'string' && /\.(mp3|wav)$/i.test(f.name))
+              .map((f) => ({
+                name: f.name,
+                cleanKey: normalizeTitleMatchKey(
+                  f.name.replace(/\.(mp3|wav)$/i, '').replace(/-XUANKEN$/i, '')
+                ),
+                url: `https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/${encodeURIComponent(f.name)}`,
+              }));
+          }
+        }
+      } catch {}
+
+      const uniqueUrls = new Set<string>();
+      for (const [key, raw] of songEntries) {
+        const id = raw?.id || key;
+        const m = mastersMap[id];
+        for (const u of [raw?.demoUrl, raw?.mp3_128Url, m?.mp3Url || raw?.mp3Url, m?.wavUrl || raw?.wavUrl]) {
+          if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
+        }
+      }
+
+      const rawAlbumsList = albumsRes.ok && albumsRes.data
+        ? Array.isArray(albumsRes.data)
+          ? albumsRes.data.filter(Boolean)
+          : Object.values(albumsRes.data).filter(Boolean)
+        : [];
+      for (const alb of rawAlbumsList) {
+        const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
+        for (const t of tracks) {
+          for (const u of [t?.demoUrl, t?.mp3Url, t?.wavUrl]) {
+            if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
+          }
+        }
+      }
+
+      const probeMap = new Map<string, LinkProbeOutcome>();
+      const allUrls = Array.from(uniqueUrls);
+      for (let i = 0; i < allUrls.length; i += 12) {
+        const batch = allUrls.slice(i, i + 12);
+        const results = await Promise.all(batch.map((u) => probeAudioUrlServer(u)));
+        batch.forEach((rawU, idx) => {
+          probeMap.set(rawU, results[idx]);
+        });
+      }
+
+      const hostErrorCounts: Record<string, number> = {};
+      let healthySongs = 0;
+      let brokenSongs = 0;
+      let emptySongs = 0;
+
+      const songReports = songEntries
+        .map(([key, raw]) => {
+          const id = raw?.id || key;
+          const m = mastersMap[id];
+          const fields = {
+            demoUrl: String(raw?.demoUrl || '').trim(),
+            mp3_128Url: String(raw?.mp3_128Url || '').trim(),
+            mp3Url: String(m?.mp3Url || raw?.mp3Url || '').trim(),
+            wavUrl: String(m?.wavUrl || raw?.wavUrl || '').trim(),
+          };
+          const probes = {
+            demoUrl: fields.demoUrl ? probeMap.get(fields.demoUrl) || null : null,
+            mp3_128Url: fields.mp3_128Url ? probeMap.get(fields.mp3_128Url) || null : null,
+            mp3Url: fields.mp3Url ? probeMap.get(fields.mp3Url) || null : null,
+            wavUrl: fields.wavUrl ? probeMap.get(fields.wavUrl) || null : null,
+          };
+
+          const presentProbes = Object.values(probes).filter(Boolean) as LinkProbeOutcome[];
+          const hasAnyWorking = presentProbes.some((p) => p.ok);
+          const hasAnyBroken = presentProbes.some((p) => !p.ok);
+          const isEmpty = presentProbes.length === 0;
+
+          if (isEmpty) emptySongs += 1;
+          else if (hasAnyWorking && !hasAnyBroken) healthySongs += 1;
+          else brokenSongs += 1;
+
+          for (const p of presentProbes) {
+            if (!p.ok) {
+              const tag = `${p.host || 'unknown'} (${p.reason})`;
+              hostErrorCounts[tag] = (hostErrorCounts[tag] || 0) + 1;
+            }
+          }
+
+          const titleFull = normalizeTitleMatchKey(raw?.title || '');
+          const titleNoParen = normalizeTitleMatchKey(String(raw?.title || '').replace(/\(.*?\)/g, ''));
+          const ghMatch =
+            githubFiles.find((f) => f.cleanKey === titleFull) ||
+            githubFiles.find((f) => titleNoParen.length >= 4 && f.cleanKey === titleNoParen) ||
+            null;
+
+          return {
+            id,
+            stt: typeof raw?.stt === 'number' ? raw.stt : 999999,
+            title: raw?.title || 'Bài hát',
+            artists: raw?.artists || 'XuanKen',
+            price: Number(raw?.price) || 0,
+            fields,
+            probes,
+            hasAnyWorking,
+            hasAnyBroken,
+            isEmpty,
+            githubBackup: ghMatch ? { fileName: ghMatch.name, url: ghMatch.url } : null,
+          };
+        })
+        .sort((a, b) => a.stt - b.stt);
+
+      let totalAlbumTracks = 0;
+      let brokenAlbumTracks = 0;
+      for (const alb of rawAlbumsList) {
+        const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
+        for (const t of tracks) {
+          totalAlbumTracks += 1;
+          const u = String(t?.mp3Url || t?.demoUrl || t?.wavUrl || '').trim();
+          const p = u ? probeMap.get(u) : null;
+          if (!p || !p.ok) brokenAlbumTracks += 1;
+        }
+      }
+
+      res.json({
+        success: true,
+        checkedAt: new Date().toISOString(),
+        summary: {
+          totalSongs: songReports.length,
+          healthySongs,
+          brokenSongs,
+          emptySongs,
+          totalAlbumTracks,
+          brokenAlbumTracks,
+          githubFilesCount: githubFiles.length,
+          githubMatchedCount: songReports.filter((s) => Boolean(s.githubBackup)).length,
+          hostErrors: hostErrorCounts,
+        },
+        songs: songReports,
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        error: err?.message || 'Lỗi kiểm tra link bài hát.',
+      });
+    }
+  });
+
+  app.post('/api/admin/audio-links/bulk-replace', requireAdminAuth, async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const authHeader = req.headers['authorization'] as string;
+      const idToken = authHeader.slice(7).trim();
+
+      const [songsRes, mastersRes] = await Promise.all([
+        fetchRtdbJson<Record<string, RawSong> | RawSong[]>('songs', idToken),
+        fetchRtdbJson<Record<string, SongMasterRecord>>('song_masters', idToken),
+      ]);
+
+      if (!songsRes.ok || !songsRes.data) {
+        res.status(500).json({ success: false, error: 'Không thể đọc danh sách bài hát từ Firebase.' });
+        return;
+      }
+
+      const rawSongsMap = songsRes.data;
+      const mastersMap = mastersRes.ok && mastersRes.data ? mastersRes.data : {};
+      const entries: Array<[string, RawSong]> = Array.isArray(rawSongsMap)
+        ? rawSongsMap.map((s, idx): [string, RawSong] => [s?.id || `song-${idx + 1}`, s]).filter(([, s]) => Boolean(s))
+        : Object.entries(rawSongsMap).filter(([, s]) => Boolean(s));
+
+      const mode = req.body?.mode === 'updates' ? 'updates' : 'replace';
+      const updatedSongIds: string[] = [];
+      const patchedSongs: Array<{
+        id: string;
+        demoUrl?: string;
+        mp3_128Url?: string;
+        mp3Url?: string;
+        wavUrl?: string;
+      }> = [];
+
+      if (mode === 'replace') {
+        const findText = typeof req.body?.findText === 'string' ? req.body.findText.trim() : '';
+        const replaceText = typeof req.body?.replaceText === 'string' ? req.body.replaceText.trim() : '';
+        const allowedFields = new Set(['demoUrl', 'mp3_128Url', 'mp3Url', 'wavUrl']);
+        const targetFields: string[] = Array.isArray(req.body?.fields)
+          ? req.body.fields.filter((f: any) => allowedFields.has(String(f)))
+          : ['demoUrl', 'mp3_128Url', 'mp3Url', 'wavUrl'];
+
+        if (!findText) {
+          res.status(400).json({ success: false, error: 'Vui lòng nhập chuỗi link cũ cần tìm.' });
+          return;
+        }
+
+        for (const [key, raw] of entries) {
+          const songId = raw?.id || key;
+          const isPaid = (Number(raw?.price) || 0) > 0;
+          const master = mastersMap[songId] || {};
+          const songPatch: Record<string, any> = {};
+          const masterPatch: Record<string, any> = {};
+          let changed = false;
+
+          for (const f of targetFields) {
+            if (f === 'demoUrl' || f === 'mp3_128Url') {
+              const cur = String((raw as any)?.[f] || '');
+              if (cur.includes(findText)) {
+                const next = cur.split(findText).join(replaceText);
+                songPatch[f] = next;
+                changed = true;
+              }
+            } else {
+              const cur = String((master as any)?.[f] || (raw as any)?.[f] || '');
+              if (cur.includes(findText)) {
+                const next = cur.split(findText).join(replaceText);
+                masterPatch[f] = next;
+                if (!isPaid) songPatch[f] = next;
+                changed = true;
+              }
+            }
+          }
+
+          if (changed) {
+            if (Object.keys(masterPatch).length > 0) {
+              await writeRtdbJson(
+                `song_masters/${songId}`,
+                {
+                  id: songId,
+                  price: Math.max(0, Number(raw?.price) || 0),
+                  ...masterPatch,
+                  updatedAt: new Date().toISOString(),
+                },
+                idToken,
+                'PATCH'
+              );
+            }
+            if (Object.keys(songPatch).length > 0) {
+              await writeRtdbJson(`songs/${key}`, songPatch, idToken, 'PATCH');
+            }
+            updatedSongIds.push(songId);
+            patchedSongs.push({ id: songId, ...songPatch, ...masterPatch });
+          }
+        }
+      } else {
+        const updates: any[] = Array.isArray(req.body?.updates) ? req.body.updates : [];
+        if (updates.length === 0) {
+          res.status(400).json({ success: false, error: 'Danh sách cập nhật trống.' });
+          return;
+        }
+
+        const entryById = new Map<string, { key: string; raw: RawSong }>();
+        for (const [k, r] of entries) {
+          entryById.set(r?.id || k, { key: k, raw: r });
+        }
+
+        for (const item of updates) {
+          const songId = typeof item?.songId === 'string' ? item.songId.trim() : '';
+          const found = entryById.get(songId);
+          if (!found) continue;
+          const isPaid = (Number(found.raw?.price) || 0) > 0;
+          const songPatch: Record<string, any> = {};
+          const masterPatch: Record<string, any> = {};
+
+          if (typeof item.demoUrl === 'string') songPatch.demoUrl = normalizeAudioUrl(item.demoUrl);
+          if (typeof item.mp3_128Url === 'string') songPatch.mp3_128Url = normalizeAudioUrl(item.mp3_128Url);
+          if (typeof item.mp3Url === 'string') {
+            const cleanMp3 = normalizeAudioUrl(item.mp3Url);
+            masterPatch.mp3Url = cleanMp3;
+            if (!isPaid) songPatch.mp3Url = cleanMp3;
+          }
+          if (typeof item.wavUrl === 'string') {
+            const cleanWav = normalizeAudioUrl(item.wavUrl);
+            masterPatch.wavUrl = cleanWav;
+            if (!isPaid) songPatch.wavUrl = cleanWav;
+          }
+
+          if (Object.keys(masterPatch).length > 0) {
+            await writeRtdbJson(
+              `song_masters/${songId}`,
+              {
+                id: songId,
+                price: Math.max(0, Number(found.raw?.price) || 0),
+                ...masterPatch,
+                updatedAt: new Date().toISOString(),
+              },
+              idToken,
+              'PATCH'
+            );
+          }
+          if (Object.keys(songPatch).length > 0) {
+            await writeRtdbJson(`songs/${found.key}`, songPatch, idToken, 'PATCH');
+          }
+          if (Object.keys(songPatch).length > 0 || Object.keys(masterPatch).length > 0) {
+            updatedSongIds.push(songId);
+            patchedSongs.push({ id: songId, ...songPatch, ...masterPatch });
+          }
+        }
+      }
+
+      catalogCache.clear();
+      res.json({
+        success: true,
+        updatedCount: updatedSongIds.length,
+        updatedSongIds,
+        patchedSongs,
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        error: err?.message || 'Lỗi cập nhật hàng loạt link bài hát.',
+      });
+    }
+  });
+
+  // -----------------------------------------------------------------
   // SIGNED AUDIO STREAM PROXY (SUPPORTS RANGE SEEKING FOR PLAYERS)
   // -----------------------------------------------------------------
   app.get(['/api/v1/stream/:id', '/api/stream/:id'], async (req: Request, res: Response) => {
@@ -1759,17 +2240,34 @@ async function startServer() {
       let targetUrl = grant && grant.songId === songId ? grant.url : '';
       let songTitle = grant?.title || songId;
       let songArtists = grant?.artists || 'XuanKen';
+      let songData: RawSong | null = null;
 
-      // Public fallback for demo / 128kbps if server restarted while signature is still valid
-      if (!targetUrl && (quality === 'demo' || quality === '128')) {
+      const loadSongRecord = async () => {
+        if (songData) return songData;
         const songRes = await fetchRtdbJson<RawSong>(`songs/${songId}`);
         if (songRes.ok && songRes.data) {
-          songTitle = songRes.data.title || songTitle;
-          songArtists = songRes.data.artists || songArtists;
-          targetUrl =
-            quality === '128'
-              ? String(songRes.data.mp3_128Url || '').trim()
-              : String(songRes.data.demoUrl || '').trim();
+          songData = songRes.data;
+          songTitle = songData.title || songTitle;
+          songArtists = songData.artists || songArtists;
+        }
+        return songData;
+      };
+
+      // Fallback if container restarted while signed URL is still valid
+      if (!targetUrl) {
+        const raw = await loadSongRecord();
+        if (raw) {
+          const isFreeSong = (Number(raw.price) || 0) <= 0;
+          if (quality === '128') {
+            targetUrl = normalizeAudioUrl(raw.mp3_128Url);
+          } else if (quality === 'demo') {
+            targetUrl = normalizeAudioUrl(raw.demoUrl);
+          } else if (isFreeSong) {
+            targetUrl =
+              quality === 'wav'
+                ? normalizeAudioUrl(raw.wavUrl || raw.mp3Url || raw.mp3_128Url || raw.demoUrl)
+                : normalizeAudioUrl(raw.mp3Url || raw.wavUrl || raw.mp3_128Url || raw.demoUrl);
+          }
         }
       }
 
@@ -1786,14 +2284,55 @@ async function startServer() {
         upstreamHeaders.Range = req.headers.range;
       }
 
-      const upstreamRes = await fetch(targetUrl, {
-        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-        headers: upstreamHeaders,
-      });
-      if (!upstreamRes.ok && upstreamRes.status !== 206) {
+      // Build ordered candidate list so a dead primary link (e.g. disabled Cloudinary) falls back gracefully
+      const candidateUrls: string[] = [normalizeAudioUrl(targetUrl)].filter(Boolean);
+      const raw = await loadSongRecord();
+      if (raw) {
+        const extraFallbacks = [
+          normalizeAudioUrl(raw.mp3_128Url),
+          normalizeAudioUrl(raw.demoUrl),
+        ];
+        if ((Number(raw.price) || 0) <= 0) {
+          extraFallbacks.unshift(normalizeAudioUrl(raw.mp3Url), normalizeAudioUrl(raw.wavUrl));
+        }
+        for (const fb of extraFallbacks) {
+          if (fb && !candidateUrls.includes(fb)) {
+            candidateUrls.push(fb);
+          }
+        }
+      }
+
+      let upstreamRes: globalThis.Response | null = null;
+      let lastUpstreamError = '';
+      for (const candidate of candidateUrls) {
+        try {
+          const attempt = await fetch(candidate, {
+            method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+            headers: upstreamHeaders,
+          });
+          const ct = (attempt.headers.get('content-type') || '').toLowerCase();
+          const cldErr = attempt.headers.get('x-cld-error') || '';
+          const isValidAudio =
+            (attempt.ok || attempt.status === 206) &&
+            !ct.includes('text/html') &&
+            !ct.includes('image/gif');
+          if (isValidAudio) {
+            upstreamRes = attempt;
+            break;
+          }
+          lastUpstreamError = cldErr
+            ? `HTTP ${attempt.status}: ${cldErr}`
+            : `HTTP ${attempt.status} (${ct || 'unknown'})`;
+        } catch (err: any) {
+          lastUpstreamError = err?.message || 'Fetch error';
+        }
+      }
+
+      if (!upstreamRes) {
         res.status(502).json({
           success: false,
-          error: `Không thể tải luồng âm thanh nguồn (HTTP ${upstreamRes.status}).`,
+          code: 'UPSTREAM_AUDIO_UNAVAILABLE',
+          error: `Link tệp âm thanh nguồn không khả dụng (${lastUpstreamError || '401/404'}).`,
         });
         return;
       }
