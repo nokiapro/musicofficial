@@ -11,7 +11,7 @@ import {
   getUpcomingHolidays,
   getVietnamDateParts,
   getYesterdayVietnamKey,
-} from './src/utils/vietnamHolidays';
+} from './src/utils/vietnamHolidays.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';

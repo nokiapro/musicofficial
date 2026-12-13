@@ -14,8 +14,10 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { auth } from '../../services/firebase';
+import { get, ref, update } from 'firebase/database';
+import { auth, rtdb } from '../../services/firebase';
 import { useMusic } from '../../context/MusicContext';
+import { normalizeAudioUrl } from '../../utils/audioUrlUtils';
 import type { Song } from '../../types/music';
 
 interface ProbeResult {
@@ -54,6 +56,7 @@ interface SongLinkReport {
 interface LinkCheckResponse {
   success: boolean;
   checkedAt: string;
+  fallbackMode?: boolean;
   summary: {
     totalSongs: number;
     healthySongs: number;
@@ -74,12 +77,169 @@ interface AdminAudioLinksModalProps {
   onEditSong: (song: Song) => void;
 }
 
+function normalizeTitleMatchKey(str: string): string {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+async function readJsonSafe(res: Response): Promise<{
+  ok: boolean;
+  status: number;
+  isNonJsonBackendMissing: boolean;
+  data: any;
+  errorText?: string;
+}> {
+  const rawText = await res.text();
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  const trimmed = rawText.trim();
+  const looksJson =
+    ct.includes('application/json') ||
+    trimmed.startsWith('{') ||
+    trimmed.startsWith('[');
+
+  if (looksJson && trimmed) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      return {
+        ok: res.ok && parsed?.success !== false,
+        status: res.status,
+        isNonJsonBackendMissing: false,
+        data: parsed,
+        errorText: parsed?.error,
+      };
+    } catch {
+      // Fall through to non-JSON handling
+    }
+  }
+
+  return {
+    ok: false,
+    status: res.status,
+    isNonJsonBackendMissing: res.status === 404 || res.status === 405 || !looksJson,
+    data: null,
+    errorText: trimmed ? trimmed.slice(0, 140) : `HTTP ${res.status}`,
+  };
+}
+
+function probeAudioElementMetadata(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof Audio === 'undefined') {
+      resolve(false);
+      return;
+    }
+    const audio = new Audio();
+    let settled = false;
+    const cleanup = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      audio.onloadedmetadata = null;
+      audio.oncanplay = null;
+      audio.onerror = null;
+      audio.src = '';
+      resolve(ok);
+    };
+    const timer = setTimeout(() => cleanup(false), 6000);
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => cleanup(true);
+    audio.oncanplay = () => cleanup(true);
+    audio.onerror = () => cleanup(false);
+    audio.src = url;
+  });
+}
+
+async function probeAudioUrlBrowser(rawUrl: string): Promise<ProbeResult> {
+  const normalized = normalizeAudioUrl(rawUrl);
+  if (!normalized) {
+    return { url: rawUrl, ok: false, status: 'ERR', reason: 'Link trống' };
+  }
+  let host = 'unknown';
+  try {
+    host = new URL(normalized).hostname;
+  } catch {
+    return { url: normalized, ok: false, status: 'ERR', reason: 'Định dạng URL không hợp lệ' };
+  }
+
+  const doFetchProbe = async (method: 'HEAD' | 'GET') => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    try {
+      return await fetch(normalized, {
+        method,
+        headers: method === 'GET' ? { Range: 'bytes=0-511' } : undefined,
+        redirect: 'follow',
+        signal: ctrl.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    let r = await doFetchProbe('HEAD');
+    if (r.status === 405 || r.status === 501 || r.status === 403) {
+      r = await doFetchProbe('GET');
+    }
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    const cldErr = r.headers.get('x-cld-error') || '';
+
+    if (!r.ok && r.status !== 206) {
+      return {
+        url: normalized,
+        ok: false,
+        status: r.status,
+        reason: cldErr ? `HTTP ${r.status}: ${cldErr}` : `HTTP ${r.status}`,
+        contentType: ct,
+        host,
+      };
+    }
+    if (ct.includes('text/html') || ct.includes('image/gif')) {
+      return {
+        url: normalized,
+        ok: false,
+        status: r.status,
+        reason: cldErr || `Trả về ${ct} thay vì file âm thanh`,
+        contentType: ct,
+        host,
+      };
+    }
+    return {
+      url: normalized,
+      ok: true,
+      status: r.status,
+      reason: 'OK',
+      contentType: ct,
+      host,
+    };
+  } catch (err: any) {
+    // If host blocks fetch CORS, test directly with <audio> metadata load
+    if (err?.name !== 'AbortError') {
+      const canPlay = await probeAudioElementMetadata(normalized);
+      if (canPlay) {
+        return { url: normalized, ok: true, status: 200, reason: 'OK (Audio)', host };
+      }
+    }
+    return {
+      url: normalized,
+      ok: false,
+      status: 'ERR',
+      reason: err?.name === 'AbortError' ? 'Timeout (>7s)' : 'Lỗi tải hoặc link không phát được',
+      host,
+    };
+  }
+}
+
 export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
   isOpen,
   onClose,
   onEditSong,
 }) => {
-  const { songs, editSong } = useMusic();
+  const { songs, editSong, exclusiveAlbums } = useMusic();
 
   const [isChecking, setIsChecking] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
@@ -104,6 +264,306 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
   const [ghApplyToDemo, setGhApplyToDemo] = useState(true);
   const [ghApplyToMp3, setGhApplyToMp3] = useState(true);
 
+  const runBrowserFallbackCheck = async (): Promise<LinkCheckResponse> => {
+    const [songsSnap, mastersSnap, albumsSnap] = await Promise.all([
+      get(ref(rtdb, 'songs')),
+      get(ref(rtdb, 'song_masters')).catch(() => null),
+      get(ref(rtdb, 'exclusive_albums')).catch(() => null),
+    ]);
+
+    const rawSongsMap = songsSnap.exists() ? songsSnap.val() : {};
+    const mastersMap: Record<string, any> = mastersSnap?.exists() ? mastersSnap.val() || {} : {};
+    const rawAlbumsData = albumsSnap?.exists() ? albumsSnap.val() : exclusiveAlbums;
+
+    const songEntries: Array<[string, any]> = Array.isArray(rawSongsMap)
+      ? rawSongsMap.map((s, idx): [string, any] => [s?.id || `song-${idx + 1}`, s]).filter(([, s]) => Boolean(s))
+      : Object.entries(rawSongsMap || {}).filter(([, s]) => Boolean(s));
+
+    // Fallback to in-memory songs if RTDB snapshot was empty
+    if (songEntries.length === 0 && songs.length > 0) {
+      for (const s of songs) {
+        songEntries.push([s.id, s]);
+      }
+    }
+
+    let githubFiles: Array<{ name: string; cleanKey: string; url: string }> = [];
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 5000);
+      const ghResp = await fetch(
+        'https://api.github.com/repos/nokiapro/xuankenofficial/contents/musicofficial',
+        { signal: ctrl.signal }
+      );
+      clearTimeout(t);
+      if (ghResp.ok) {
+        const items = await ghResp.json();
+        if (Array.isArray(items)) {
+          githubFiles = items
+            .filter((f) => f && typeof f.name === 'string' && /\.(mp3|wav)$/i.test(f.name))
+            .map((f) => ({
+              name: f.name,
+              cleanKey: normalizeTitleMatchKey(
+                f.name.replace(/\.(mp3|wav)$/i, '').replace(/-XUANKEN$/i, '')
+              ),
+              url: `https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/${encodeURIComponent(f.name)}`,
+            }));
+        }
+      }
+    } catch {
+      // Ignore optional GitHub API error
+    }
+
+    const uniqueUrls = new Set<string>();
+    for (const [key, raw] of songEntries) {
+      const id = raw?.id || key;
+      const m = mastersMap[id];
+      for (const u of [raw?.demoUrl, raw?.mp3_128Url, m?.mp3Url || raw?.mp3Url, m?.wavUrl || raw?.wavUrl]) {
+        if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
+      }
+    }
+
+    const rawAlbumsList = rawAlbumsData
+      ? Array.isArray(rawAlbumsData)
+        ? rawAlbumsData.filter(Boolean)
+        : Object.values(rawAlbumsData).filter(Boolean)
+      : [];
+    for (const alb of rawAlbumsList as any[]) {
+      const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
+      for (const t of tracks as any[]) {
+        for (const u of [t?.demoUrl, t?.mp3Url, t?.wavUrl]) {
+          if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
+        }
+      }
+    }
+
+    const probeMap = new Map<string, ProbeResult>();
+    const allUrls = Array.from(uniqueUrls);
+    for (let i = 0; i < allUrls.length; i += 10) {
+      const batch = allUrls.slice(i, i + 10);
+      const results = await Promise.all(batch.map((u) => probeAudioUrlBrowser(u)));
+      batch.forEach((rawU, idx) => {
+        probeMap.set(rawU, results[idx]);
+      });
+    }
+
+    const hostErrorCounts: Record<string, number> = {};
+    let healthySongs = 0;
+    let brokenSongs = 0;
+    let emptySongs = 0;
+
+    const songReports: SongLinkReport[] = songEntries
+      .map(([key, raw]) => {
+        const id = raw?.id || key;
+        const m = mastersMap[id];
+        const fields = {
+          demoUrl: String(raw?.demoUrl || '').trim(),
+          mp3_128Url: String(raw?.mp3_128Url || '').trim(),
+          mp3Url: String(m?.mp3Url || raw?.mp3Url || '').trim(),
+          wavUrl: String(m?.wavUrl || raw?.wavUrl || '').trim(),
+        };
+        const probes = {
+          demoUrl: fields.demoUrl ? probeMap.get(fields.demoUrl) || null : null,
+          mp3_128Url: fields.mp3_128Url ? probeMap.get(fields.mp3_128Url) || null : null,
+          mp3Url: fields.mp3Url ? probeMap.get(fields.mp3Url) || null : null,
+          wavUrl: fields.wavUrl ? probeMap.get(fields.wavUrl) || null : null,
+        };
+
+        const presentProbes = Object.values(probes).filter(Boolean) as ProbeResult[];
+        const hasAnyWorking = presentProbes.some((p) => p.ok);
+        const hasAnyBroken = presentProbes.some((p) => !p.ok);
+        const isEmpty = presentProbes.length === 0;
+
+        if (isEmpty) emptySongs += 1;
+        else if (hasAnyWorking && !hasAnyBroken) healthySongs += 1;
+        else brokenSongs += 1;
+
+        for (const p of presentProbes) {
+          if (!p.ok) {
+            const tag = `${p.host || 'unknown'} (${p.reason})`;
+            hostErrorCounts[tag] = (hostErrorCounts[tag] || 0) + 1;
+          }
+        }
+
+        const titleFull = normalizeTitleMatchKey(raw?.title || '');
+        const titleNoParen = normalizeTitleMatchKey(String(raw?.title || '').replace(/\(.*?\)/g, ''));
+        const ghMatch =
+          githubFiles.find((f) => f.cleanKey === titleFull) ||
+          githubFiles.find((f) => titleNoParen.length >= 4 && f.cleanKey === titleNoParen) ||
+          null;
+
+        return {
+          id,
+          stt: typeof raw?.stt === 'number' ? raw.stt : 999999,
+          title: raw?.title || 'Bài hát',
+          artists: raw?.artists || 'XuanKen',
+          price: Number(raw?.price) || 0,
+          fields,
+          probes,
+          hasAnyWorking,
+          hasAnyBroken,
+          isEmpty,
+          githubBackup: ghMatch ? { fileName: ghMatch.name, url: ghMatch.url } : null,
+        };
+      })
+      .sort((a, b) => a.stt - b.stt);
+
+    let totalAlbumTracks = 0;
+    let brokenAlbumTracks = 0;
+    for (const alb of rawAlbumsList as any[]) {
+      const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
+      for (const t of tracks as any[]) {
+        totalAlbumTracks += 1;
+        const u = String(t?.mp3Url || t?.demoUrl || t?.wavUrl || '').trim();
+        const p = u ? probeMap.get(u) : null;
+        if (!p || !p.ok) brokenAlbumTracks += 1;
+      }
+    }
+
+    return {
+      success: true,
+      fallbackMode: true,
+      checkedAt: new Date().toISOString(),
+      summary: {
+        totalSongs: songReports.length,
+        healthySongs,
+        brokenSongs,
+        emptySongs,
+        totalAlbumTracks,
+        brokenAlbumTracks,
+        githubFilesCount: githubFiles.length,
+        githubMatchedCount: songReports.filter((s) => Boolean(s.githubBackup)).length,
+        hostErrors: hostErrorCounts,
+      },
+      songs: songReports,
+    };
+  };
+
+  const runBrowserFallbackBulkReplace = async (payload: {
+    mode: 'replace' | 'updates';
+    findText?: string;
+    replaceText?: string;
+    fields?: string[];
+    updates?: Array<{
+      songId: string;
+      demoUrl?: string;
+      mp3_128Url?: string;
+      mp3Url?: string;
+      wavUrl?: string;
+    }>;
+  }) => {
+    const [songsSnap, mastersSnap] = await Promise.all([
+      get(ref(rtdb, 'songs')),
+      get(ref(rtdb, 'song_masters')).catch(() => null),
+    ]);
+    const rawSongsMap = songsSnap.exists() ? songsSnap.val() : {};
+    const mastersMap: Record<string, any> = mastersSnap?.exists() ? mastersSnap.val() || {} : {};
+    const entries: Array<[string, any]> = Array.isArray(rawSongsMap)
+      ? rawSongsMap.map((s, idx): [string, any] => [String(idx), s]).filter(([, s]) => Boolean(s))
+      : Object.entries(rawSongsMap || {}).filter(([, s]) => Boolean(s));
+
+    const patchedSongs: Array<{
+      id: string;
+      demoUrl?: string;
+      mp3_128Url?: string;
+      mp3Url?: string;
+      wavUrl?: string;
+    }> = [];
+
+    if (payload.mode === 'replace') {
+      const findStr = (payload.findText || '').trim();
+      const replaceStr = (payload.replaceText || '').trim();
+      const targetFields = payload.fields || ['demoUrl', 'mp3_128Url', 'mp3Url', 'wavUrl'];
+
+      for (const [key, raw] of entries) {
+        const songId = raw?.id || key;
+        const isPaid = (Number(raw?.price) || 0) > 0;
+        const master = mastersMap[songId] || {};
+        const songPatch: Record<string, any> = {};
+        const masterPatch: Record<string, any> = {};
+        let changed = false;
+
+        for (const f of targetFields) {
+          if (f === 'demoUrl' || f === 'mp3_128Url') {
+            const cur = String(raw?.[f] || '');
+            if (cur.includes(findStr)) {
+              songPatch[f] = cur.split(findStr).join(replaceStr);
+              changed = true;
+            }
+          } else {
+            const cur = String(master?.[f] || raw?.[f] || '');
+            if (cur.includes(findStr)) {
+              const next = cur.split(findStr).join(replaceStr);
+              masterPatch[f] = next;
+              if (!isPaid) songPatch[f] = next;
+              changed = true;
+            }
+          }
+        }
+
+        if (changed) {
+          if (Object.keys(masterPatch).length > 0) {
+            await update(ref(rtdb, `song_masters/${songId}`), {
+              id: songId,
+              price: Math.max(0, Number(raw?.price) || 0),
+              ...masterPatch,
+              updatedAt: new Date().toISOString(),
+            });
+          }
+          if (Object.keys(songPatch).length > 0) {
+            await update(ref(rtdb, `songs/${key}`), songPatch);
+          }
+          patchedSongs.push({ id: songId, ...songPatch, ...masterPatch });
+        }
+      }
+    } else {
+      const entryById = new Map<string, { key: string; raw: any }>();
+      for (const [k, r] of entries) {
+        entryById.set(r?.id || k, { key: k, raw: r });
+      }
+      for (const item of payload.updates || []) {
+        const found = entryById.get(item.songId);
+        if (!found) continue;
+        const isPaid = (Number(found.raw?.price) || 0) > 0;
+        const songPatch: Record<string, any> = {};
+        const masterPatch: Record<string, any> = {};
+
+        if (typeof item.demoUrl === 'string') songPatch.demoUrl = normalizeAudioUrl(item.demoUrl);
+        if (typeof item.mp3_128Url === 'string') songPatch.mp3_128Url = normalizeAudioUrl(item.mp3_128Url);
+        if (typeof item.mp3Url === 'string') {
+          const cleanMp3 = normalizeAudioUrl(item.mp3Url);
+          masterPatch.mp3Url = cleanMp3;
+          if (!isPaid) songPatch.mp3Url = cleanMp3;
+        }
+        if (typeof item.wavUrl === 'string') {
+          const cleanWav = normalizeAudioUrl(item.wavUrl);
+          masterPatch.wavUrl = cleanWav;
+          if (!isPaid) songPatch.wavUrl = cleanWav;
+        }
+
+        if (Object.keys(masterPatch).length > 0) {
+          await update(ref(rtdb, `song_masters/${item.songId}`), {
+            id: item.songId,
+            price: Math.max(0, Number(found.raw?.price) || 0),
+            ...masterPatch,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        if (Object.keys(songPatch).length > 0) {
+          await update(ref(rtdb, `songs/${found.key}`), songPatch);
+        }
+        if (Object.keys(songPatch).length > 0 || Object.keys(masterPatch).length > 0) {
+          patchedSongs.push({ id: item.songId, ...songPatch, ...masterPatch });
+        }
+      }
+    }
+
+    return {
+      success: true,
+      updatedCount: patchedSongs.length,
+      patchedSongs,
+    };
+  };
+
   const runCheck = async () => {
     setIsChecking(true);
     setErrorMsg(null);
@@ -114,17 +574,38 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
         setErrorMsg('Vui lòng đăng nhập lại tài khoản Admin trước khi kiểm tra.');
         return;
       }
-      const res = await fetch('/api/admin/audio-links/check', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
-        throw new Error(data?.error || `HTTP ${res.status}`);
+
+      let data: LinkCheckResponse | null = null;
+      let shouldUseBrowserFallback = false;
+
+      try {
+        const res = await fetch('/api/admin/audio-links/check', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+        });
+        const parsed = await readJsonSafe(res);
+        if (parsed.ok && parsed.data?.success) {
+          data = parsed.data;
+        } else if (parsed.isNonJsonBackendMissing || res.status >= 500) {
+          shouldUseBrowserFallback = true;
+        } else {
+          throw new Error(parsed.errorText || `HTTP ${res.status}`);
+        }
+      } catch (fetchErr: any) {
+        if (!fetchErr?.message || fetchErr instanceof TypeError) {
+          shouldUseBrowserFallback = true;
+        } else {
+          throw fetchErr;
+        }
       }
+
+      if (shouldUseBrowserFallback || !data) {
+        data = await runBrowserFallbackCheck();
+      }
+
       setReport(data);
 
       // Pre-fill findText with most common broken host if present
@@ -168,6 +649,54 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
     }
   };
 
+  const submitBulkReplacePayload = async (payload: {
+    mode: 'replace' | 'updates';
+    findText?: string;
+    replaceText?: string;
+    fields?: string[];
+    updates?: Array<{
+      songId: string;
+      demoUrl?: string;
+      mp3_128Url?: string;
+      mp3Url?: string;
+      wavUrl?: string;
+    }>;
+  }) => {
+    const idToken = await auth.currentUser?.getIdToken();
+    if (!idToken) throw new Error('Thiếu phiên đăng nhập Admin.');
+
+    let shouldUseFallback = Boolean(report?.fallbackMode);
+    if (!shouldUseFallback) {
+      try {
+        const res = await fetch('/api/admin/audio-links/bulk-replace', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify(payload),
+        });
+        const parsed = await readJsonSafe(res);
+        if (parsed.ok && parsed.data?.success) {
+          return parsed.data;
+        }
+        if (parsed.isNonJsonBackendMissing || res.status >= 500) {
+          shouldUseFallback = true;
+        } else {
+          throw new Error(parsed.errorText || `HTTP ${res.status}`);
+        }
+      } catch (err: any) {
+        if (!err?.message || err instanceof TypeError) {
+          shouldUseFallback = true;
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    return await runBrowserFallbackBulkReplace(payload);
+  };
+
   const handleBulkReplace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!findText.trim()) {
@@ -186,25 +715,12 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const idToken = await auth.currentUser?.getIdToken();
-      if (!idToken) throw new Error('Thiếu phiên đăng nhập Admin.');
-      const res = await fetch('/api/admin/audio-links/bulk-replace', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          mode: 'replace',
-          findText: findText.trim(),
-          replaceText: replaceText.trim(),
-          fields: selectedFields,
-        }),
+      const data = await submitBulkReplacePayload({
+        mode: 'replace',
+        findText: findText.trim(),
+        replaceText: replaceText.trim(),
+        fields: selectedFields,
       });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
-        throw new Error(data?.error || `HTTP ${res.status}`);
-      }
       if (Array.isArray(data.patchedSongs) && data.patchedSongs.length > 0) {
         await syncPatchedSongsLocally(data.patchedSongs);
       }
@@ -235,26 +751,13 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const idToken = await auth.currentUser?.getIdToken();
-      if (!idToken) throw new Error('Thiếu phiên đăng nhập Admin.');
       const updates = candidates.map((s) => ({
         songId: s.id,
         ...(ghApplyToDemo ? { demoUrl: s.githubBackup!.url } : {}),
         ...(ghApplyToMp3 ? { mp3Url: s.githubBackup!.url } : {}),
       }));
 
-      const res = await fetch('/api/admin/audio-links/bulk-replace', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ mode: 'updates', updates }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
-        throw new Error(data?.error || `HTTP ${res.status}`);
-      }
+      const data = await submitBulkReplacePayload({ mode: 'updates', updates });
       if (Array.isArray(data.patchedSongs) && data.patchedSongs.length > 0) {
         await syncPatchedSongsLocally(data.patchedSongs);
       }
