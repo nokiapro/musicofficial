@@ -674,7 +674,7 @@ export const MobileFullPlayerModal: React.FC = () => {
             <FolderPlus className="w-5 h-5" />
           </button>
 
-          {/* 3: Quality Badge in Center: 320 Kbps or WAV, or dimmed 128 Kbps for album tracks (Requirement 6) */}
+          {/* 3: Quality Badge in Center: 128 Kbps or 320 Kbps, or dimmed 128 Kbps for album tracks */}
           {currentSong.isAlbumTrack ? (
             <div
               className="px-3.5 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-semibold text-white/40 tracking-wider shadow-sm select-none cursor-default opacity-50"
@@ -686,9 +686,9 @@ export const MobileFullPlayerModal: React.FC = () => {
             <button
               onClick={() => setShowQualitySheet(true)}
               className="px-3.5 py-1 rounded-full bg-[var(--bg-surface-hover)] hover:opacity-90 border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-primary)] tracking-wider active:scale-95 transition-all shadow-sm cursor-pointer"
-              title="Chọn chất lượng âm thanh: 320 Kbps hoặc WAV Lossless"
+              title="Chọn chất lượng âm thanh: 128 Kbps hoặc 320 Kbps"
             >
-              {currentFormat === 'WAV' ? 'WAV' : '320 Kbps'}
+              {currentFormat === '320' ? '320 Kbps' : '128 Kbps'}
             </button>
           )}
 
@@ -756,24 +756,24 @@ export const MobileFullPlayerModal: React.FC = () => {
               <div className="space-y-2">
                 <button
                   onClick={() => {
-                    setSongAudioFormat(currentSong.id, 'MP3');
-                    playSong(currentSong, 'MP3');
+                    setSongAudioFormat(currentSong.id, '128');
+                    playSong(currentSong, '128');
                     handleCloseQuality();
                   }}
                   className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                    currentFormat === 'MP3'
+                    currentFormat === '128'
                       ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/20 text-[var(--text-primary)]'
                       : 'border-[var(--border-color)] bg-[var(--bg-surface-hover)] hover:opacity-90 text-[var(--text-secondary)]'
                   }`}
                 >
                   <div className="text-left">
                     <p className="text-sm font-bold flex items-center gap-2">
-                      <span className="text-[var(--text-primary)]">320 Kbps (Chuẩn HQ)</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 font-mono">MP3</span>
+                      <span className="text-[var(--text-primary)]">128 Kbps (Tiêu chuẩn)</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 font-mono">128k</span>
                     </p>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Âm thanh chất lượng cao, mượt mà và tiết kiệm dữ liệu</p>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Dung lượng nhẹ, phát mượt mà và tiết kiệm dữ liệu</p>
                   </div>
-                  {currentFormat === 'MP3' && (
+                  {currentFormat === '128' && (
                     <Check
                       style={{ color: 'var(--color-accent)' }}
                       className="w-5 h-5 stroke-[3]"
@@ -783,26 +783,26 @@ export const MobileFullPlayerModal: React.FC = () => {
 
                 <button
                   onClick={() => {
-                    setSongAudioFormat(currentSong.id, 'WAV');
-                    playSong(currentSong, 'WAV');
+                    setSongAudioFormat(currentSong.id, '320');
+                    playSong(currentSong, '320');
                     handleCloseQuality();
                   }}
                   className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                    currentFormat === 'WAV'
+                    currentFormat === '320'
                       ? 'border-amber-400 bg-amber-500/20 text-[var(--text-primary)]'
                       : 'border-[var(--border-color)] bg-[var(--bg-surface-hover)] hover:opacity-90 text-[var(--text-secondary)]'
                   }`}
                 >
                   <div className="text-left">
                     <p className="text-sm font-bold flex items-center gap-2">
-                      <span className="text-[var(--text-primary)]">WAV (Lossless 24-bit)</span>
+                      <span className="text-[var(--text-primary)]">320 Kbps (Chất lượng cao)</span>
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-black flex items-center gap-1">
-                        <Sparkles className="w-2.5 h-2.5" /> MASTER
+                        <Sparkles className="w-2.5 h-2.5" /> HIGH
                       </span>
                     </p>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Âm thanh nguyên bản phòng thu, chi tiết từng nhạc cụ</p>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Âm thanh sắc nét, chi tiết từng nhạc cụ</p>
                   </div>
-                  {currentFormat === 'WAV' && <Check className="w-5 h-5 text-amber-400 stroke-[3]" />}
+                  {currentFormat === '320' && <Check className="w-5 h-5 text-amber-400 stroke-[3]" />}
                 </button>
               </div>
             </div>

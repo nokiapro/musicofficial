@@ -31,6 +31,7 @@ import {
 import { useMusic } from '../../context/MusicContext';
 import { ArtistBio, Song } from '../../types/music';
 import { ArtistNames } from '../common/ArtistNames';
+import { normalizeAudioFormat } from '../../utils/audioUrlUtils';
 import {
   ARTIST_DEFAULT_COVER_URL,
   buildAutoArtistBio,
@@ -193,14 +194,14 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
             releaseDate: alb.releaseYear || '2026',
             lyrics: as.lyrics || [],
             lrcRaw: as.lrcRaw || '',
-            audioFormat: as.audioFormat || 'MP3',
+            audioFormat: normalizeAudioFormat(as.audioFormat),
             price: 0,
             isPurchased: true,
             isAlbumTrack: true,
             albumId: alb.id,
-            demoUrl: as.demoUrl || as.mp3Url,
-            mp3Url: as.mp3Url,
-            wavUrl: as.wavUrl,
+            demoUrl: as.demoUrl || as.mp3_128Url || as.mp3Url || as.wavUrl,
+            mp3_128Url: as.mp3_128Url || as.mp3Url,
+            mp3Url: as.mp3Url || as.wavUrl,
             playCount: Number(as.playCount) || 0,
             plays: `${(Number(as.playCount) || 0).toLocaleString('vi-VN')} lượt nghe`,
           });
@@ -603,7 +604,7 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                               </span>
                             )}
                             <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.2 text-[9px] uppercase text-white/70 font-mono">
-                              {song.audioFormat || 'MP3'}
+                              {song.audioFormat === '320' ? '320k' : '128k'}
                             </span>
                           </div>
                           <div className="text-xs text-white/55">

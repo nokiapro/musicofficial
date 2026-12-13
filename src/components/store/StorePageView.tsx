@@ -255,12 +255,12 @@ export const StorePageView: React.FC = () => {
                       <td className="py-3.5 px-4 text-center">
                         <span
                           className={`inline-block px-2.5 py-1 rounded-md text-xs font-black tracking-wider font-mono ${
-                            song.audioFormat === 'WAV'
+                            song.audioFormat === '320'
                               ? 'bg-amber-500/15 text-amber-300 border border-amber-500/35'
                               : 'bg-sky-500/15 text-sky-300 border border-sky-500/35'
                           }`}
                         >
-                          {song.audioFormat}
+                          {song.audioFormat === '320' ? '320kbps' : '128kbps'}
                         </span>
                       </td>
 
@@ -309,7 +309,7 @@ export const StorePageView: React.FC = () => {
                           <button
                             onClick={() => openDownloadModal(song)}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition-colors active:scale-95 cursor-pointer"
-                            title="Tải bài hát (MP3 hoặc WAV)"
+                            title="Tải bài hát (128kbps hoặc 320kbps)"
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>Tải về</span>

@@ -3,7 +3,7 @@ export interface LyricLine {
   text: string;
 }
 
-export type AudioFormat = 'MP3' | 'WAV';
+export type AudioFormat = '128' | '320';
 
 export interface Song {
   id: string;
@@ -24,15 +24,15 @@ export interface Song {
   lyrics: LyricLine[];
   lrcRaw?: string;
   lrcUrl?: string; // external .lrc link or text
-  audioFormat: AudioFormat; // 'MP3' | 'WAV'
+  audioFormat: AudioFormat; // '128' | '320'
   price: number; // in VND (0 = Miễn phí, > 0 = Trả phí)
   isFree?: boolean;
   pricingType?: 'free' | 'paid';
   isPurchased?: boolean;
-  demoUrl?: string; // Link nhạc demo 60 giây
-  mp3_128Url?: string; // Link nhạc MP3 128kbps công khai
-  mp3Url?: string;  // Link nhạc MP3 (320kbps) bảo mật
-  wavUrl?: string;  // Link nhạc WAV Lossless bảo mật
+  demoUrl?: string; // Link nhạc demo 60 giây công khai
+  mp3_128Url?: string; // Link nhạc MP3 128kbps bảo mật
+  mp3Url?: string;  // Link nhạc MP3 320kbps bảo mật
+  wavUrl?: string;  // Trường cũ (giữ tương thích dữ liệu cũ nếu có)
   rankChange?: 'up' | 'down' | 'same';
   rankChangeValue?: number;
   isAlbumTrack?: boolean;
@@ -127,7 +127,7 @@ export interface AlbumSong {
   title: string;
   artists: string;
   duration: number; // in seconds
-  audioFormat: AudioFormat; // 'MP3' | 'WAV'
+  audioFormat: AudioFormat; // '128' | '320'
   coverImage?: string;
   mp3_128Url?: string;
   mp3Url?: string;

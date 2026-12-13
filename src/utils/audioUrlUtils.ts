@@ -72,9 +72,18 @@ export function isPlaceholderAudioUrl(url?: string | null): boolean {
   );
 }
 
+export function normalizeAudioFormat(val?: unknown): '128' | '320' {
+  if (typeof val !== 'string') return '128';
+  const upper = val.trim().toUpperCase();
+  if (upper === '320' || upper === '320KBPS' || upper === 'WAV' || upper === 'LOSSLESS') {
+    return '320';
+  }
+  return '128';
+}
+
 export interface AudioCandidateSongLike {
   id: string;
-  audioFormat?: 'MP3' | 'WAV';
+  audioFormat?: string;
   demoUrl?: string;
   mp3_128Url?: string;
   mp3Url?: string;
@@ -84,38 +93,35 @@ export interface AudioCandidateSongLike {
 /**
  * Builds an ordered, deduplicated list of playable URLs for a song so the audio engine
  * can seamlessly fall back across formats/sources on the SAME song before failing.
+ * Note: Both 128kbps (mp3_128Url) and 320kbps (mp3Url) are protected for paid songs.
  */
 export function buildAudioCandidateUrls(opts: {
   song: AudioCandidateSongLike | null | undefined;
-  preferredFormat: 'MP3' | 'WAV';
+  preferredFormat: '128' | '320' | 'MP3' | 'WAV';
   hasFullAccess: boolean;
-  masterOverride?: { mp3Url?: string; wavUrl?: string } | null;
+  masterOverride?: { mp3_128Url?: string; mp3Url?: string; wavUrl?: string } | null;
 }): string[] {
   const { song, preferredFormat, hasFullAccess, masterOverride } = opts;
   if (!song) return [];
 
   const demo = normalizeAudioUrl(song.demoUrl);
-  const mp3128 = normalizeAudioUrl(song.mp3_128Url);
-  const mp3Full = normalizeAudioUrl(masterOverride?.mp3Url || song.mp3Url);
-  const wavFull = normalizeAudioUrl(masterOverride?.wavUrl || song.wavUrl);
+  const mp3128 = normalizeAudioUrl(masterOverride?.mp3_128Url || song.mp3_128Url);
+  const mp3320 = normalizeAudioUrl(masterOverride?.mp3Url || song.mp3Url || masterOverride?.wavUrl || song.wavUrl);
 
   const rawOrder: string[] = [];
 
   if (!hasFullAccess) {
-    // Public guest / non-buyer: only public 60s demo or 128kbps
+    // Public guest / non-buyer: ONLY public 60s demoUrl (128kbps & 320kbps are secured)
     if (demo) rawOrder.push(demo);
-    if (mp3128) rawOrder.push(mp3128);
   } else {
-    const wantsWav = preferredFormat === 'WAV' || song.audioFormat === 'WAV';
-    if (wantsWav) {
-      if (wavFull) rawOrder.push(wavFull);
-      if (mp3Full) rawOrder.push(mp3Full);
+    const resolvedPref = normalizeAudioFormat(preferredFormat);
+    if (resolvedPref === '320') {
+      if (mp3320) rawOrder.push(mp3320);
       if (mp3128) rawOrder.push(mp3128);
       if (demo) rawOrder.push(demo);
     } else {
-      if (mp3Full) rawOrder.push(mp3Full);
-      if (wavFull) rawOrder.push(wavFull);
       if (mp3128) rawOrder.push(mp3128);
+      if (mp3320) rawOrder.push(mp3320);
       if (demo) rawOrder.push(demo);
     }
   }

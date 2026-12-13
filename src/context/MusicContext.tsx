@@ -1,12 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification } from '../types/music';
+import { Song, AppUser, ThemeId, RepeatMode, ActiveDesktopTab, ActiveMobileTab, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification, AudioFormat } from '../types/music';
 import { auth } from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
 import { MusicService, mergeDailyCheckInStates, normalizeLegacyLogoUrl, LEGACY_DEMO_ARTIST_IDS, isUntouchedLegacyDemoArtistBio } from '../services/musicService';
 import { calculateDailyCheckInReward, CheckInRewardBreakdown, getVietnamDateParts, getYesterdayVietnamKey } from '../utils/vietnamHolidays';
 import { buildAutoArtistBio, extractCatalogArtists, formatArtistName, normalizeArtistKey, parseArtistNames, songHasArtist } from '../utils/artistUtils';
-import { buildAudioCandidateUrls } from '../utils/audioUrlUtils';
+import { buildAudioCandidateUrls, normalizeAudioFormat } from '../utils/audioUrlUtils';
 
 export interface PlaybackNotice {
   id: number;
@@ -77,7 +77,7 @@ interface MusicContextType {
   members: AppUser[];
   userBalance: number;
 
-  playSong: (song: Song, formatOverride?: 'MP3' | 'WAV') => void;
+  playSong: (song: Song, formatOverride?: AudioFormat) => void;
   playSongFromPool: (song: Song, poolList: Song[], sourceName: string) => void;
   togglePlay: () => void;
   seekTo: (seconds: number) => void;
@@ -139,10 +139,10 @@ interface MusicContextType {
   addAdminByEmail: (email: string) => Promise<{ success: boolean; message: string }>;
 
   // Audio Format Preference & Crossfade
-  preferredAudioFormat: 'MP3' | 'WAV';
-  setPreferredAudioFormat: (fmt: 'MP3' | 'WAV') => void;
-  songFormatMap: Record<string, 'MP3' | 'WAV'>;
-  setSongAudioFormat: (songId: string, format: 'MP3' | 'WAV') => void;
+  preferredAudioFormat: AudioFormat;
+  setPreferredAudioFormat: (fmt: AudioFormat) => void;
+  songFormatMap: Record<string, AudioFormat>;
+  setSongAudioFormat: (songId: string, format: AudioFormat) => void;
   crossfadeDuration: number;
   setCrossfadeDuration: (sec: number) => void;
   isAudioSettingsModalOpen: boolean;
@@ -175,7 +175,7 @@ interface MusicContextType {
   removeVoucher: (id: string) => Promise<void>;
 
   // Download
-  downloadSong: (song: Song, format?: 'MP3' | 'WAV') => Promise<{ success: boolean; message: string }>;
+  downloadSong: (song: Song, format?: AudioFormat) => Promise<{ success: boolean; message: string }>;
   isDownloadModalOpen: boolean;
   setIsDownloadModalOpen: (open: boolean) => void;
   songToDownload: Song | null;
@@ -409,8 +409,8 @@ const readCachedSongs = (): Song[] => {
 
 const writeCachedSongs = (list: Song[]) => {
   try {
-    // Strip protected 320/WAV urls in public localStorage cache
-    const lean = list.map(({ mp3Url, wavUrl, lrcRaw, lyrics, ...rest }) => ({
+    // Strip protected 128/320 urls in public localStorage cache
+    const lean = list.map(({ mp3_128Url, mp3Url, wavUrl, lrcRaw, lyrics, ...rest }) => ({
       ...rest,
       coverImage: normalizeLegacyLogoUrl(rest.coverImage),
       lyrics: [],
@@ -487,7 +487,7 @@ const writeCachedArtistBios = (list: ArtistBio[]) => {
 
 export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [songs, setSongs] = useState<Song[]>(() => readCachedSongs());
-  const songMastersRef = useRef<Record<string, { mp3Url?: string; wavUrl?: string }>>({});
+  const songMastersRef = useRef<Record<string, { mp3_128Url?: string; mp3Url?: string }>>({});
   const [currentSong, setCurrentSong] = useState<Song | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -554,8 +554,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [playbackSource, setPlaybackSource] = useState<string>('Bài hát gợi ý');
 
   // Audio Playback Settings: Format & Crossfade (Firebase Synced)
-  const [preferredAudioFormat, setPreferredAudioFormatState] = useState<'MP3' | 'WAV'>('MP3');
-  const [songFormatMap, setSongFormatMap] = useState<Record<string, 'MP3' | 'WAV'>>({});
+  const [preferredAudioFormat, setPreferredAudioFormatState] = useState<AudioFormat>('128');
+  const [songFormatMap, setSongFormatMap] = useState<Record<string, AudioFormat>>({});
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState<boolean>(false);
   const [songToDownload, setSongToDownload] = useState<Song | null>(null);
   const [playbackRate, setPlaybackRateState] = useState<number>(1.0);
@@ -567,9 +567,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsDownloadModalOpen(true);
   };
 
-  const setSongAudioFormat = (songId: string, format: 'MP3' | 'WAV') => {
+  const setSongAudioFormat = (songId: string, format: AudioFormat) => {
+    const normalized = normalizeAudioFormat(format);
     setSongFormatMap((prev) => {
-      const updated = { ...prev, [songId]: format };
+      const updated = { ...prev, [songId]: normalized };
       MusicService.saveAudioSettings(preferredAudioFormat, updated, currentUser?.uid, crossfadeDuration);
       return updated;
     });
@@ -1300,7 +1301,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         const resolvedFormat = currentMember.preferredAudioFormat || audioSettings?.preferredFormat;
         if (resolvedFormat) {
-          setPreferredAudioFormatState(resolvedFormat);
+          setPreferredAudioFormatState(normalizeAudioFormat(resolvedFormat));
         }
         if (audioSettings?.formatMap) {
           setSongFormatMap(audioSettings.formatMap);
@@ -1346,7 +1347,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             setThemeState(remote.theme);
           }
           if (remote.preferredAudioFormat) {
-            setPreferredAudioFormatState(remote.preferredAudioFormat);
+            setPreferredAudioFormatState(normalizeAudioFormat(remote.preferredAudioFormat));
           }
           if (typeof remote.crossfadeDuration === 'number') {
             setCrossfadeDurationState(remote.crossfadeDuration);
@@ -1433,8 +1434,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!m) return s;
         return {
           ...s,
+          mp3_128Url: m.mp3_128Url || s.mp3_128Url || '',
           mp3Url: m.mp3Url || s.mp3Url || '',
-          wavUrl: m.wavUrl || s.wavUrl || '',
         };
       });
     };
@@ -1663,7 +1664,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     syncArtistsFromCatalog(false).catch(() => {});
   }, [songs, exclusiveAlbums, artistBios, isAdmin]);
 
-  // Hydrate protected MP3 320kbps & WAV Lossless masters ONLY for authorized (purchased / free / admin) songs
+  // Hydrate protected MP3 128kbps & 320kbps masters ONLY for authorized (purchased / free / admin) songs
   const freeSongIdsKey = songs
     .filter((s) => (s.price ?? 0) <= 0)
     .map((s) => s.id)
@@ -1674,7 +1675,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const freeIds = freeSongIdsKey ? freeSongIdsKey.split(',').filter(Boolean) : [];
     if (!currentUser?.uid && freeIds.length === 0) return;
 
-    const applyMasters = (masters: Record<string, { mp3Url?: string; wavUrl?: string }>) => {
+    const applyMasters = (masters: Record<string, { mp3_128Url?: string; mp3Url?: string }>) => {
       if (cancelled || !masters || Object.keys(masters).length === 0) return;
       songMastersRef.current = { ...songMastersRef.current, ...masters };
       setSongs((prev) =>
@@ -1683,8 +1684,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (!m) return s;
           return {
             ...s,
+            mp3_128Url: m.mp3_128Url || s.mp3_128Url || '',
             mp3Url: m.mp3Url || s.mp3Url || '',
-            wavUrl: m.wavUrl || s.wavUrl || '',
           };
         })
       );
@@ -1694,8 +1695,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!m) return cur;
         return {
           ...cur,
+          mp3_128Url: m.mp3_128Url || cur.mp3_128Url || '',
           mp3Url: m.mp3Url || cur.mp3Url || '',
-          wavUrl: m.wavUrl || cur.wavUrl || '',
         };
       });
     };
@@ -1720,7 +1721,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const resolveAudioCandidates = (
     song: Song | null | undefined,
-    format: 'MP3' | 'WAV',
+    format: AudioFormat,
     purchased?: boolean
   ): string[] => {
     if (!song) return [];
@@ -1738,17 +1739,18 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const resolveAudioUrl = (song: Song | null | undefined, format: 'MP3' | 'WAV', purchased?: boolean) => {
+  const resolveAudioUrl = (song: Song | null | undefined, format: AudioFormat, purchased?: boolean) => {
     const candidates = resolveAudioCandidates(song, format, purchased);
     return candidates[0] || '';
   };
 
-  const setPreferredAudioFormat = (fmt: 'MP3' | 'WAV') => {
-    setPreferredAudioFormatState(fmt);
-    MusicService.saveAudioSettings(fmt, songFormatMap, currentUser?.uid, crossfadeDuration);
+  const setPreferredAudioFormat = (fmt: AudioFormat) => {
+    const normalized = normalizeAudioFormat(fmt);
+    setPreferredAudioFormatState(normalized);
+    MusicService.saveAudioSettings(normalized, songFormatMap, currentUser?.uid, crossfadeDuration);
     if (currentSong && isPlaying) {
       const activePurchased = isSongPurchased(currentSong.id);
-      const songFormat = songFormatMap[currentSong.id] || fmt;
+      const songFormat = songFormatMap[currentSong.id] || normalized;
       const activeCandidates = resolveAudioCandidates(currentSong, songFormat, activePurchased);
       if (activeCandidates.length > 0) {
         audioEngine.playUrl(activeCandidates, (dur) => {
@@ -1771,15 +1773,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         title: s.title,
         artists: s.artists,
         duration: s.duration || 210,
-        audioFormat: 'MP3' as const,
+        audioFormat: normalizeAudioFormat(s.audioFormat),
         coverImage: s.coverImage || album.coverImage,
         coverGradient: 'from-purple-900 to-indigo-950',
         album: album.title,
         price: 0,
         isPurchased: true,
         demoUrl: s.demoUrl || s.mp3Url || s.wavUrl,
-        mp3Url: s.mp3Url,
-        wavUrl: s.wavUrl,
+        mp3_128Url: s.mp3_128Url || s.mp3Url,
+        mp3Url: s.mp3Url || s.wavUrl,
         lyrics: s.lyrics || [],
         lrcRaw: s.lrcRaw,
         plays: `${(s.playCount || 0).toLocaleString('vi-VN')} lượt nghe`,
@@ -2163,7 +2165,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : rawSongs;
       const albumSongs = activePlaylistSongsRef.current.length > 0 && activePlaylistSongsRef.current.every((s) => s.albumId === currentSongItem.albumId)
         ? activePlaylistSongsRef.current
-        : sortedSongs.map((s, idx) => ({ ...s, isAlbumTrack: true, albumId: album?.id, album: album?.title, price: 0, isPurchased: true, audioFormat: 'MP3' as const, coverImage: s.coverImage || album?.coverImage, duration: s.duration || 210, stt: idx + 1 } as Song));
+        : sortedSongs.map((s, idx) => ({ ...s, isAlbumTrack: true, albumId: album?.id, album: album?.title, price: 0, isPurchased: true, audioFormat: normalizeAudioFormat(s.audioFormat), coverImage: s.coverImage || album?.coverImage, duration: s.duration || 210, stt: idx + 1 } as Song));
 
       if (albumSongs.length > 0) {
         activePlaylistSongsRef.current = albumSongs;
@@ -2244,7 +2246,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const playSong = (
     song: Song,
-    formatOverride?: 'MP3' | 'WAV',
+    formatOverride?: AudioFormat,
     forceRestart: boolean = false,
     isAutoAdvance: boolean = false
   ) => {
@@ -2255,7 +2257,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (formatOverride) {
-      setSongFormatMap((prev) => ({ ...prev, [song.id]: formatOverride }));
+      const normalizedOverride = normalizeAudioFormat(formatOverride);
+      setSongFormatMap((prev) => ({ ...prev, [song.id]: normalizedOverride }));
     }
 
     // Always merge the latest hydrated catalog & protected master links for this songId
@@ -2267,9 +2270,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...(catalogSong || {}),
       ...song,
       demoUrl: song.demoUrl || catalogSong?.demoUrl || '',
-      mp3_128Url: song.mp3_128Url || catalogSong?.mp3_128Url || '',
+      mp3_128Url: cachedMaster?.mp3_128Url || song.mp3_128Url || catalogSong?.mp3_128Url || '',
       mp3Url: cachedMaster?.mp3Url || song.mp3Url || catalogSong?.mp3Url || '',
-      wavUrl: cachedMaster?.wavUrl || song.wavUrl || catalogSong?.wavUrl || '',
     };
 
     const isStayingInPlaylistPool =
@@ -2301,15 +2303,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             title: s.title,
             artists: s.artists || matchedAlbum.artist || 'XuanKen Official',
             duration: s.duration && s.duration > 0 ? s.duration : 210,
-            audioFormat: s.audioFormat || 'MP3',
+            audioFormat: normalizeAudioFormat(s.audioFormat),
             coverImage: s.coverImage || matchedAlbum.coverImage,
             coverGradient: 'from-purple-900 to-indigo-950',
             album: matchedAlbum.title,
             price: 0,
             isPurchased: true,
             demoUrl: s.demoUrl || s.mp3Url || s.wavUrl,
-            mp3Url: s.mp3Url,
-            wavUrl: s.wavUrl,
+            mp3_128Url: s.mp3_128Url || s.mp3Url,
+            mp3Url: s.mp3Url || s.wavUrl,
             lyrics: s.lyrics || [],
             lrcRaw: s.lrcRaw,
             plays: `${(s.playCount || 0).toLocaleString('vi-VN')} lượt nghe`,
@@ -2352,23 +2354,31 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const activePurchased = isSongPurchased(enrichedSong.id);
     const isFreeTrack = !enrichedSong.isAlbumTrack && (enrichedSong.price ?? 0) <= 0;
     const hasFullAccess = isFreeTrack || activePurchased || isAdminRef.current;
-    const chosenFormat = formatOverride || songFormatMap[enrichedSong.id] || preferredAudioFormat;
+    const chosenFormat = formatOverride ? normalizeAudioFormat(formatOverride) : (songFormatMap[enrichedSong.id] || preferredAudioFormat);
     const candidates = resolveAudioCandidates(enrichedSong, chosenFormat, activePurchased);
 
-    // If user is authorized for full master links but they haven't hydrated yet, fetch on-demand right away
-    if (hasFullAccess && !enrichedSong.isAlbumTrack && !enrichedSong.mp3Url && !enrichedSong.wavUrl && currentUser?.uid) {
+    // If user is authorized for full master links (128 & 320) but they haven't hydrated yet, fetch on-demand right away
+    if (hasFullAccess && !enrichedSong.isAlbumTrack && !enrichedSong.mp3_128Url && !enrichedSong.mp3Url && currentUser?.uid) {
       MusicService.fetchSongMasterById(enrichedSong.id)
         .then((master) => {
-          if (!master || (!master.mp3Url && !master.wavUrl)) return;
+          if (!master || (!master.mp3_128Url && !master.mp3Url)) return;
           songMastersRef.current[enrichedSong.id] = master;
           const updated: Song = {
             ...enrichedSong,
+            mp3_128Url: master.mp3_128Url || enrichedSong.mp3_128Url || '',
             mp3Url: master.mp3Url || enrichedSong.mp3Url || '',
-            wavUrl: master.wavUrl || enrichedSong.wavUrl || '',
           };
-          setSongs((prev) => prev.map((s) => (s.id === updated.id ? { ...s, mp3Url: updated.mp3Url, wavUrl: updated.wavUrl } : s)));
+          setSongs((prev) =>
+            prev.map((s) =>
+              s.id === updated.id ? { ...s, mp3_128Url: updated.mp3_128Url, mp3Url: updated.mp3Url } : s
+            )
+          );
           if (currentSongRef.current?.id === updated.id) {
-            setCurrentSong((cur) => (cur && cur.id === updated.id ? { ...cur, mp3Url: updated.mp3Url, wavUrl: updated.wavUrl } : cur));
+            setCurrentSong((cur) =>
+              cur && cur.id === updated.id
+                ? { ...cur, mp3_128Url: updated.mp3_128Url, mp3Url: updated.mp3Url }
+                : cur
+            );
             const nextCandidates = resolveAudioCandidates(updated, chosenFormat, activePurchased);
             if (candidates.length === 0 && nextCandidates.length > 0) {
               audioEngine.playUrl(nextCandidates, (dur) => {
@@ -2451,7 +2461,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : rawSongs;
       const albumSongs = activePlaylistSongsRef.current.length > 0 && activePlaylistSongsRef.current.every((s) => s.albumId === currentSongItem.albumId)
         ? activePlaylistSongsRef.current
-        : sortedSongs.map((s, idx) => ({ ...s, isAlbumTrack: true, albumId: album?.id, album: album?.title, price: 0, isPurchased: true, audioFormat: 'MP3' as const, coverImage: s.coverImage || album?.coverImage, duration: s.duration || 210, stt: idx + 1 } as Song));
+        : sortedSongs.map((s, idx) => ({ ...s, isAlbumTrack: true, albumId: album?.id, album: album?.title, price: 0, isPurchased: true, audioFormat: normalizeAudioFormat(s.audioFormat), demoUrl: s.demoUrl || s.mp3Url || s.wavUrl, mp3_128Url: s.mp3_128Url || s.mp3Url, mp3Url: s.mp3Url || s.wavUrl, coverImage: s.coverImage || album?.coverImage, duration: s.duration || 210, stt: idx + 1 } as Song));
 
       if (albumSongs.length > 0) {
         activePlaylistSongsRef.current = albumSongs;
@@ -2525,7 +2535,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : rawSongs;
       const albumSongs = activePlaylistSongsRef.current.length > 0 && activePlaylistSongsRef.current.every((s) => s.albumId === currentSongItem.albumId)
         ? activePlaylistSongsRef.current
-        : sortedSongs.map((s, idx) => ({ ...s, isAlbumTrack: true, albumId: album?.id, album: album?.title, price: 0, isPurchased: true, audioFormat: 'MP3' as const, coverImage: s.coverImage || album?.coverImage, duration: s.duration || 210, stt: idx + 1 } as Song));
+        : sortedSongs.map((s, idx) => ({ ...s, isAlbumTrack: true, albumId: album?.id, album: album?.title, price: 0, isPurchased: true, audioFormat: normalizeAudioFormat(s.audioFormat), coverImage: s.coverImage || album?.coverImage, duration: s.duration || 210, stt: idx + 1 } as Song));
 
       if (albumSongs.length > 0) {
         activePlaylistSongsRef.current = albumSongs;
@@ -3109,7 +3119,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentUser(updatedUser);
       MusicService.upsertMember(updatedUser);
 
-      // Record audit purchase log & entitlement, then unlock protected 320/WAV master immediately
+      // Record audit purchase log & entitlement, then unlock protected 128/320 master immediately
       const purchaseId = `pur-${Date.now()}`;
       MusicService.recordPurchase({
         id: purchaseId,
@@ -3121,18 +3131,26 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         timestamp: new Date().toISOString(),
       }).then(() => {
         MusicService.fetchSongMasterById(song.id).then((master) => {
-          if (master && (master.mp3Url || master.wavUrl)) {
+          if (master && (master.mp3_128Url || master.mp3Url)) {
             songMastersRef.current[song.id] = master;
             setSongs((prev) =>
               prev.map((s) =>
                 s.id === song.id
-                  ? { ...s, mp3Url: master.mp3Url || s.mp3Url || '', wavUrl: master.wavUrl || s.wavUrl || '' }
+                  ? {
+                      ...s,
+                      mp3_128Url: master.mp3_128Url || s.mp3_128Url || '',
+                      mp3Url: master.mp3Url || s.mp3Url || '',
+                    }
                   : s
               )
             );
             setCurrentSong((cur) =>
               cur && cur.id === song.id
-                ? { ...cur, mp3Url: master.mp3Url || cur.mp3Url || '', wavUrl: master.wavUrl || cur.wavUrl || '' }
+                ? {
+                    ...cur,
+                    mp3_128Url: master.mp3_128Url || cur.mp3_128Url || '',
+                    mp3Url: master.mp3Url || cur.mp3Url || '',
+                  }
                 : cur
             );
           }
@@ -3145,7 +3163,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     return {
       success: true,
-      message: `Mua bài hát "${song.title}" thành công! Bây giờ bạn có thể nghe full và tải về chất lượng ${song.audioFormat}.`,
+      message: `Mua bài hát "${song.title}" thành công! Bây giờ bạn có thể nghe full và tải về chất lượng ${normalizeAudioFormat(song.audioFormat)}kbps.`,
     };
   };
 
@@ -3325,8 +3343,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     songMastersRef.current = {
       ...songMastersRef.current,
       [newSong.id]: {
+        mp3_128Url: newSong.mp3_128Url || '',
         mp3Url: newSong.mp3Url || '',
-        wavUrl: newSong.wavUrl || '',
       },
     };
     const updated = [newSong, ...songs];
@@ -3344,8 +3362,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     songMastersRef.current = {
       ...songMastersRef.current,
       [updatedSong.id]: {
+        mp3_128Url: updatedSong.mp3_128Url || '',
         mp3Url: updatedSong.mp3Url || '',
-        wavUrl: updatedSong.wavUrl || '',
       },
     };
     const updated = songs.map((s) => (s.id === updatedSong.id ? updatedSong : s));
@@ -3394,14 +3412,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         artists: 'Sơn Tùng M-TP',
         album: 'XuanKen Official',
         duration: 215,
-        audioFormat: 'MP3',
+        audioFormat: '128',
         price: 20000,
         playCount: 1420,
         coverImage: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
         coverGradient: 'from-purple-600 via-pink-600 to-indigo-800',
         demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
+        mp3_128Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
         mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/BANTINHCADAUTIEN-XUANKEN.mp3',
         lrcRaw: '[00:00.00] Cơn Mưa Ngang Qua - Sơn Tùng M-TP\n[00:15.00] Cơn mưa ngang qua, mang em đi xa...\n[00:30.00] Nụ cười ngày nào giờ đã phai nhoà...\n[00:45.00] Anh đứng đây một mình trong bóng tối...',
         lyrics: [
           { time: 0, text: 'Cơn Mưa Ngang Qua - Sơn Tùng M-TP' },
@@ -3419,14 +3437,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         artists: 'Sơn Tùng M-TP',
         album: 'XuanKen Master Studio',
         duration: 250,
-        audioFormat: 'WAV',
+        audioFormat: '320',
         price: 35000,
         playCount: 2850,
         coverImage: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
         coverGradient: 'from-amber-500 via-red-600 to-purple-800',
         demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
+        mp3_128Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
         mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/ANHYEUEMSAITHOIDIEM-XUANKEN.mp3',
         lrcRaw: '[00:00.00] Nơi Này Có Anh - Sơn Tùng M-TP\n[00:18.00] Em là ai từ đâu bước đến nơi đây dịu dàng chói chang...\n[00:35.00] Nụ cười ba mươi giây làm anh ngây ngất...\n[00:50.00] Cầm tay anh dựa vai anh kề bên anh mãi thôi...',
         lyrics: [
           { time: 0, text: 'Nơi Này Có Anh - Sơn Tùng M-TP' },
@@ -3442,16 +3460,16 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         stt: 3,
         title: 'Chúng Ta Của Hiện Tại',
         artists: 'Sơn Tùng M-TP',
-        album: 'XuanKen Lossless 2026',
+        album: 'XuanKen Studio 2026',
         duration: 300,
-        audioFormat: 'WAV',
+        audioFormat: '320',
         price: 50000,
         playCount: 3900,
         coverImage: 'https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp',
         coverGradient: 'from-blue-600 via-cyan-600 to-indigo-900',
         demoUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
+        mp3_128Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
         mp3Url: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
-        wavUrl: 'https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/CAUVONGKHUYET-XUANKEN.mp3',
         lrcRaw: '[00:00.00] Chúng Ta Của Hiện Tại - Sơn Tùng M-TP\n[00:20.00] Mùa thu mang giấc mơ quay về...\n[00:40.00] Vẫn nguyên vẹn như hôm nào...\n[00:58.00] Điều anh luôn giữ kín trong tim...',
         lyrics: [
           { time: 0, text: 'Chúng Ta Của Hiện Tại - Sơn Tùng M-TP' },
@@ -3910,7 +3928,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // 7. Download Song (Protected for paid songs; free songs & album tracks downloadable by everyone)
-  const downloadSong = async (song: Song, format: 'MP3' | 'WAV' = 'MP3') => {
+  const downloadSong = async (song: Song, format: AudioFormat = '320') => {
     const isFreeTrack = !song.isAlbumTrack && (song.price ?? 0) <= 0;
     if (!isFreeTrack && !isSongPurchased(song.id) && !isAdmin) {
       return {
@@ -3918,7 +3936,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         message: 'Bạn chưa mua bản quyền bài hát này. Vui lòng thanh toán trước khi tải về!',
       };
     }
-    return MusicService.downloadSongAudio(song, format);
+    return MusicService.downloadSongAudio(song, normalizeAudioFormat(format));
   };
 
   // -------------------------------------------------------------
@@ -4191,15 +4209,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       title: s.title,
       artists: s.artists || album.artist || 'XuanKen Official',
       duration: s.duration && s.duration > 0 ? s.duration : 210,
-      audioFormat: s.audioFormat || 'MP3',
+      audioFormat: normalizeAudioFormat(s.audioFormat),
       coverImage: s.coverImage || album.coverImage,
       coverGradient: 'from-purple-900 to-indigo-950',
       album: album.title,
       price: 0,
       isPurchased: true,
       demoUrl: s.demoUrl || s.mp3Url || s.wavUrl,
-      mp3Url: s.mp3Url,
-      wavUrl: s.wavUrl,
+      mp3_128Url: s.mp3_128Url || s.mp3Url,
+      mp3Url: s.mp3Url || s.wavUrl,
       lyrics: s.lyrics || [],
       lrcRaw: s.lrcRaw,
       plays: `${(s.playCount || 0).toLocaleString('vi-VN')} lượt nghe`,

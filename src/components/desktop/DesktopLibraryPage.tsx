@@ -344,11 +344,11 @@ export const DesktopLibraryPage: React.FC = () => {
                   </div>
                   <div className="w-24 text-center">
                     <span className={`text-[10px] font-black font-mono px-2 py-0.5 rounded-md ${
-                      song.audioFormat === 'WAV'
+                      song.audioFormat === '320'
                         ? 'bg-amber-500/15 text-amber-300 border border-amber-500/25'
                         : 'bg-sky-500/15 text-sky-300 border border-sky-500/25'
                     }`}>
-                      {song.audioFormat}
+                      {song.audioFormat === '320' ? '320kbps' : '128kbps'}
                     </span>
                   </div>
                   <div className="w-24 flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -583,7 +583,7 @@ export const DesktopLibraryPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-bold text-white/85 uppercase font-display">Kho Nhạc Bản Quyền Của Bạn</h3>
-              <p className="text-xs text-white/50 mt-0.5">Tải file chất lượng cao MP3 320kbps và WAV Lossless trực tiếp về máy</p>
+              <p className="text-xs text-white/50 mt-0.5">Tải file chất lượng cao MP3 128kbps và 320kbps trực tiếp về máy</p>
             </div>
           </div>
 
@@ -654,7 +654,7 @@ export const DesktopLibraryPage: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     <span className="text-[10px] font-black font-mono px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
-                      {song.audioFormat} Full
+                      {song.audioFormat === '320' ? '320kbps' : '128kbps'} Full
                     </span>
                     <button
                       onClick={() => downloadSong(song, song.audioFormat)}

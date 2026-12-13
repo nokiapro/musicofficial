@@ -1,7 +1,7 @@
 import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild, equalTo, runTransaction } from 'firebase/database';
 import { rtdb, auth, getLazyFirestore } from './firebase';
-import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification } from '../types/music';
-import { normalizeAudioUrl } from '../utils/audioUrlUtils';
+import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification, AudioFormat } from '../types/music';
+import { normalizeAudioUrl, normalizeAudioFormat } from '../utils/audioUrlUtils';
 
 // Recursively strips all undefined properties from objects/arrays so Firebase never throws "value argument contains undefined"
 export function cleanForFirebase<T = any>(obj: any): T {
@@ -324,7 +324,7 @@ export function sanitizeSong(raw: any, idFallback: string): Song {
     price: safePrice,
     isFree: safePrice <= 0,
     pricingType: safePrice <= 0 ? 'free' : 'paid',
-    audioFormat: raw?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
+    audioFormat: normalizeAudioFormat(raw?.audioFormat),
     lyrics: Array.isArray(raw?.lyrics) ? raw.lyrics : [],
     lrcRaw: raw?.lrcRaw || '',
     lrcUrl: raw?.lrcUrl || '',
@@ -332,8 +332,7 @@ export function sanitizeSong(raw: any, idFallback: string): Song {
     coverGradient: raw?.coverGradient || 'from-purple-600 to-indigo-800',
     demoUrl: normalizeAudioUrl(raw?.demoUrl) || '',
     mp3_128Url: normalizeAudioUrl(raw?.mp3_128Url) || '',
-    mp3Url: normalizeAudioUrl(raw?.mp3Url) || '',
-    wavUrl: normalizeAudioUrl(raw?.wavUrl) || '',
+    mp3Url: normalizeAudioUrl(raw?.mp3Url || raw?.wavUrl) || '',
     playCount: safePlayCount,
     likesCount: typeof raw?.likesCount === 'number' ? raw.likesCount : (raw?.likesCount ? Number(raw?.likesCount) : 0),
     releaseDate: raw?.releaseDate || '2026',
@@ -384,7 +383,7 @@ export function sanitizeAlbum(raw: any, idFallback: string): ExclusiveAlbum {
   };
 
   const sanitizedSongs: AlbumSong[] = songsList.map((s: any, idx: number) => {
-    const validUrl = fixAudioUrl(s?.mp3Url || s?.demoUrl || s?.wavUrl, idx);
+    const validUrl = fixAudioUrl(s?.mp3Url || s?.mp3_128Url || s?.demoUrl || s?.wavUrl, idx);
     return {
       id: s?.id || `albsong-${albumId}-${idx + 1}`,
       albumId: s?.albumId || albumId,
@@ -392,10 +391,10 @@ export function sanitizeAlbum(raw: any, idFallback: string): ExclusiveAlbum {
       title: s?.title || `Bài hát ${idx + 1}`,
       artists: s?.artists || albumArtist,
       duration: typeof s?.duration === 'number' && s.duration > 0 ? s.duration : 210,
-      audioFormat: s?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
+      audioFormat: normalizeAudioFormat(s?.audioFormat),
       coverImage: normalizeLegacyLogoUrl(s?.coverImage) || albumCover,
-      mp3Url: fixAudioUrl(s?.mp3Url, idx),
-      wavUrl: fixAudioUrl(s?.wavUrl || s?.mp3Url, idx),
+      mp3_128Url: fixAudioUrl(s?.mp3_128Url || s?.mp3Url, idx),
+      mp3Url: fixAudioUrl(s?.mp3Url || s?.wavUrl, idx),
       demoUrl: validUrl,
       lrcRaw: s?.lrcRaw || '',
       lyrics: Array.isArray(s?.lyrics) ? s.lyrics : [],
@@ -454,7 +453,7 @@ export const MusicService = {
 
   // Subscribe to real-time protected song_masters updates (Admin only)
   subscribeToSongMasters(
-    onUpdate: (masters: Record<string, { mp3Url?: string; wavUrl?: string }>) => void
+    onUpdate: (masters: Record<string, { mp3_128Url?: string; mp3Url?: string }>) => void
   ): () => void {
     try {
       const mastersRef = ref(rtdb, 'song_masters');
@@ -463,12 +462,12 @@ export const MusicService = {
         (snapshot: any) => {
           if (snapshot.exists() && snapshot.val()) {
             const val = snapshot.val() || {};
-            const result: Record<string, { mp3Url?: string; wavUrl?: string }> = {};
+            const result: Record<string, { mp3_128Url?: string; mp3Url?: string }> = {};
             Object.entries(val).forEach(([id, item]: [string, any]) => {
-              if (item && (item.mp3Url || item.wavUrl)) {
+              if (item && (item.mp3_128Url || item.mp3Url || item.wavUrl)) {
                 result[id] = {
-                  mp3Url: normalizeAudioUrl(item.mp3Url) || '',
-                  wavUrl: normalizeAudioUrl(item.wavUrl) || '',
+                  mp3_128Url: normalizeAudioUrl(item.mp3_128Url) || '',
+                  mp3Url: normalizeAudioUrl(item.mp3Url || item.wavUrl) || '',
                 };
               }
             });
@@ -524,16 +523,18 @@ export const MusicService = {
     return [];
   },
 
-  // Helper: strip paid 320kbps MP3 & WAV Lossless URLs from public `songs` collection
+  // Helper: strip paid 128kbps & 320kbps URLs from public `songs` collection
   toPublicSongPayload(song: Song): Record<string, any> {
     const clean = cleanForFirebase(song);
     const price = typeof clean.price === 'number' ? clean.price : Number(clean.price) || 0;
     clean.price = Math.max(0, price);
     clean.isFree = clean.price <= 0;
     clean.pricingType = clean.price <= 0 ? 'free' : 'paid';
+    clean.audioFormat = normalizeAudioFormat(clean.audioFormat);
+    delete clean.wavUrl;
     if (clean.price > 0) {
+      clean.mp3_128Url = '';
       clean.mp3Url = '';
-      clean.wavUrl = '';
     }
     return clean;
   },
@@ -546,20 +547,20 @@ export const MusicService = {
       price: Math.max(0, numPrice),
       isFree: numPrice <= 0,
       pricingType: numPrice <= 0 ? 'free' : 'paid',
-      mp3Url: song.mp3Url || '',
-      wavUrl: song.wavUrl || '',
+      mp3_128Url: song.mp3_128Url || '',
+      mp3Url: song.mp3Url || song.wavUrl || '',
       updatedAt: new Date().toISOString(),
     });
   },
 
-  // Fetch protected MP3 320kbps & WAV Lossless links only for authorized songs (purchased / free / admin)
+  // Fetch protected 128kbps & 320kbps links only for authorized songs (purchased / free / admin)
   async fetchAuthorizedSongMasters(
     uid?: string,
     purchasedIds: string[] = [],
     isAdmin = false,
     freeSongIds: string[] = []
-  ): Promise<Record<string, { mp3Url?: string; wavUrl?: string }>> {
-    const result: Record<string, { mp3Url?: string; wavUrl?: string }> = {};
+  ): Promise<Record<string, { mp3_128Url?: string; mp3Url?: string }>> {
+    const result: Record<string, { mp3_128Url?: string; mp3Url?: string }> = {};
     if (!uid && freeSongIds.length === 0) return result;
 
     if (isAdmin && uid) {
@@ -569,10 +570,10 @@ export const MusicService = {
         if (snap.exists() && snap.val()) {
           const val = snap.val();
           Object.entries(val).forEach(([id, item]: [string, any]) => {
-            if (item && (item.mp3Url || item.wavUrl)) {
+            if (item && (item.mp3_128Url || item.mp3Url || item.wavUrl)) {
               result[id] = {
-                mp3Url: normalizeAudioUrl(item.mp3Url) || '',
-                wavUrl: normalizeAudioUrl(item.wavUrl) || '',
+                mp3_128Url: normalizeAudioUrl(item.mp3_128Url) || '',
+                mp3Url: normalizeAudioUrl(item.mp3Url || item.wavUrl) || '',
               };
             }
           });
@@ -586,10 +587,10 @@ export const MusicService = {
           const docsSnap = await getDocs(collection(db, 'song_masters'));
           docsSnap.forEach((d: any) => {
             const val = d.data();
-            if (val && (val.mp3Url || val.wavUrl)) {
+            if (val && (val.mp3_128Url || val.mp3Url || val.wavUrl)) {
               result[d.id] = {
-                mp3Url: normalizeAudioUrl(val.mp3Url) || '',
-                wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+                mp3_128Url: normalizeAudioUrl(val.mp3_128Url) || '',
+                mp3Url: normalizeAudioUrl(val.mp3Url || val.wavUrl) || '',
               };
             }
           });
@@ -609,8 +610,8 @@ export const MusicService = {
           if (snap.exists() && snap.val()) {
             const val = snap.val();
             result[songId] = {
-              mp3Url: normalizeAudioUrl(val.mp3Url) || '',
-              wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+              mp3_128Url: normalizeAudioUrl(val.mp3_128Url) || '',
+              mp3Url: normalizeAudioUrl(val.mp3Url || val.wavUrl) || '',
             };
             return;
           }
@@ -629,8 +630,8 @@ export const MusicService = {
               if (fsSnap.exists()) {
                 const val = fsSnap.data();
                 result[songId] = {
-                  mp3Url: normalizeAudioUrl(val.mp3Url) || '',
-                  wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+                  mp3_128Url: normalizeAudioUrl(val.mp3_128Url) || '',
+                  mp3Url: normalizeAudioUrl(val.mp3Url || val.wavUrl) || '',
                 };
               }
             } catch (e) {}
@@ -642,15 +643,15 @@ export const MusicService = {
     return result;
   },
 
-  async fetchSongMasterById(songId: string): Promise<{ mp3Url?: string; wavUrl?: string } | null> {
+  async fetchSongMasterById(songId: string): Promise<{ mp3_128Url?: string; mp3Url?: string } | null> {
     if (!songId) return null;
     try {
       const snap = await get(ref(rtdb, `song_masters/${songId}`));
       if (snap.exists() && snap.val()) {
         const val = snap.val();
         return {
-          mp3Url: normalizeAudioUrl(val.mp3Url) || '',
-          wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+          mp3_128Url: normalizeAudioUrl(val.mp3_128Url) || '',
+          mp3Url: normalizeAudioUrl(val.mp3Url || val.wavUrl) || '',
         };
       }
     } catch (e) {}
@@ -660,15 +661,15 @@ export const MusicService = {
       if (fsSnap.exists()) {
         const val = fsSnap.data();
         return {
-          mp3Url: normalizeAudioUrl(val.mp3Url) || '',
-          wavUrl: normalizeAudioUrl(val.wavUrl) || '',
+          mp3_128Url: normalizeAudioUrl(val.mp3_128Url) || '',
+          mp3Url: normalizeAudioUrl(val.mp3Url || val.wavUrl) || '',
         };
       }
     } catch (e) {}
     return null;
   },
 
-  // Save all songs to Firebase (separates 320/WAV masters from public catalog)
+  // Save all songs to Firebase (separates 128/320 masters from public catalog)
   async saveSongsToFirebase(songs: Song[]): Promise<{
     success: boolean;
     rtdb: boolean;
@@ -699,8 +700,10 @@ export const MusicService = {
           songsMap[s.id] = this.toPublicSongPayload(s);
           const payload = this.toSongMasterPayload(s);
           const prevMaster = existingMasters[s.id];
-          if (!payload.mp3Url && prevMaster?.mp3Url) payload.mp3Url = prevMaster.mp3Url;
-          if (!payload.wavUrl && prevMaster?.wavUrl) payload.wavUrl = prevMaster.wavUrl;
+          if (!payload.mp3_128Url && prevMaster?.mp3_128Url) payload.mp3_128Url = prevMaster.mp3_128Url;
+          if (!payload.mp3Url && (prevMaster?.mp3Url || prevMaster?.wavUrl)) {
+            payload.mp3Url = prevMaster.mp3Url || prevMaster.wavUrl;
+          }
           mastersMap[s.id] = payload;
         }
       });
@@ -954,7 +957,7 @@ export const MusicService = {
               usedVoucherCodes: Array.isArray(val.usedVoucherCodes) ? val.usedVoucherCodes : undefined,
               theme: val.theme,
               crossfadeDuration: typeof val.crossfadeDuration === 'number' ? val.crossfadeDuration : undefined,
-              preferredAudioFormat: val.preferredAudioFormat,
+              preferredAudioFormat: val.preferredAudioFormat ? normalizeAudioFormat(val.preferredAudioFormat) : undefined,
               role: val.role || 'user',
               createdAt: val.createdAt || new Date().toLocaleDateString('vi-VN'),
             });
@@ -1939,7 +1942,7 @@ export const MusicService = {
       firestore: firestoreSuccess,
       error: warnings.length > 0 ? warnings.join(' | ') : undefined,
       details: overallSuccess
-        ? `Đã đồng bộ & tách bảo mật ${cleanSongs.length} bài hát (320/WAV vào song_masters), ${cleanAlbums.length} album, ${cleanMembers.length} thành viên, ${cleanPlaylists.length} playlists, ${cleanVouchers.length} vouchers lên Firebase!${
+        ? `Đã đồng bộ & tách bảo mật ${cleanSongs.length} bài hát (128/320 vào song_masters), ${cleanAlbums.length} album, ${cleanMembers.length} thành viên, ${cleanPlaylists.length} playlists, ${cleanVouchers.length} vouchers lên Firebase!${
             warnings.length > 0 ? ` (Lưu ý: ${warnings.join(' | ')})` : ''
           }`
         : `Lỗi đồng bộ: ${lastError}`,
@@ -1947,16 +1950,19 @@ export const MusicService = {
   },
 
   // Audio Download Helper for Copyrighted Songs
-  async downloadSongAudio(song: Song, format: 'MP3' | 'WAV' = 'MP3'): Promise<{ success: boolean; message: string }> {
-    const targetUrl = format === 'WAV' ? (song.wavUrl || song.mp3Url || song.demoUrl) : (song.mp3Url || song.wavUrl || song.demoUrl);
+  async downloadSongAudio(song: Song, format: AudioFormat = '320'): Promise<{ success: boolean; message: string }> {
+    const resolvedFormat = normalizeAudioFormat(format);
+    const targetUrl =
+      resolvedFormat === '320'
+        ? (song.mp3Url || song.wavUrl || song.mp3_128Url || song.demoUrl)
+        : (song.mp3_128Url || song.mp3Url || song.demoUrl);
     if (!targetUrl || !targetUrl.trim()) {
       return { success: false, message: 'Bài hát này chưa có link tải chất lượng cao.' };
     }
 
     const cleanTitle = song.title.replace(/[\\/:*?"<>|]/g, '');
     const cleanArtist = song.artists.replace(/[\\/:*?"<>|]/g, '');
-    const ext = format === 'WAV' && song.wavUrl ? 'wav' : 'mp3';
-    const fileName = `[XuanKen Music] ${cleanTitle} - ${cleanArtist}.${ext}`;
+    const fileName = `[XuanKen Music] ${cleanTitle} - ${cleanArtist} (${resolvedFormat}kbps).mp3`;
 
     try {
       const response = await fetch(targetUrl);
@@ -2160,18 +2166,24 @@ export const MusicService = {
   },
 
   // -------------------------------------------------------------
-  // Audio Format Settings (MP3 / WAV) Sync (Requirement 5)
+  // Audio Format Settings (128 / 320) Sync (Requirement 5)
   // -------------------------------------------------------------
-  async fetchAudioSettings(uid?: string): Promise<{ preferredFormat: 'MP3' | 'WAV'; formatMap: Record<string, 'MP3' | 'WAV'>; crossfadeDuration?: number } | null> {
+  async fetchAudioSettings(uid?: string): Promise<{ preferredFormat: AudioFormat; formatMap: Record<string, AudioFormat>; crossfadeDuration?: number } | null> {
     const key = uid ? `users/${uid}/audio_settings` : 'audio_settings/shared';
     try {
       const snapshot = await get(ref(rtdb, key));
       if (snapshot.exists()) {
         const val = snapshot.val();
         if (val) {
+          const normalizedMap: Record<string, AudioFormat> = {};
+          if (val.formatMap && typeof val.formatMap === 'object') {
+            Object.entries(val.formatMap).forEach(([id, fmt]) => {
+              normalizedMap[id] = normalizeAudioFormat(fmt);
+            });
+          }
           return {
-            preferredFormat: val.preferredFormat === 'WAV' ? 'WAV' : 'MP3',
-            formatMap: val.formatMap || {},
+            preferredFormat: normalizeAudioFormat(val.preferredFormat),
+            formatMap: normalizedMap,
             crossfadeDuration: typeof val.crossfadeDuration === 'number' ? val.crossfadeDuration : undefined,
           };
         }
@@ -2186,14 +2198,19 @@ export const MusicService = {
   },
 
   async saveAudioSettings(
-    preferredFormat: 'MP3' | 'WAV',
-    formatMap: Record<string, 'MP3' | 'WAV'>,
+    preferredFormat: AudioFormat,
+    formatMap: Record<string, AudioFormat>,
     uid?: string,
     crossfadeDuration?: number
   ): Promise<void> {
+    const normalizedPref = normalizeAudioFormat(preferredFormat);
+    const normalizedMap: Record<string, AudioFormat> = {};
+    Object.entries(formatMap || {}).forEach(([id, fmt]) => {
+      normalizedMap[id] = normalizeAudioFormat(fmt);
+    });
     const payload: any = {
-      preferredFormat,
-      formatMap: cleanForFirebase(formatMap) || {},
+      preferredFormat: normalizedPref,
+      formatMap: cleanForFirebase(normalizedMap) || {},
       crossfadeDuration: crossfadeDuration !== undefined ? crossfadeDuration : 3,
       updatedAt: new Date().toISOString(),
     };
@@ -2201,7 +2218,7 @@ export const MusicService = {
       const key = uid ? `users/${uid}/audio_settings` : 'audio_settings/shared';
       await set(ref(rtdb, key), payload);
       if (uid) {
-        const memberUpdate: any = { preferredAudioFormat: preferredFormat };
+        const memberUpdate: any = { preferredAudioFormat: normalizedPref };
         if (crossfadeDuration !== undefined) {
           memberUpdate.crossfadeDuration = crossfadeDuration;
         }

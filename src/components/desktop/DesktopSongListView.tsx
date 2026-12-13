@@ -293,7 +293,7 @@ export const DesktopSongListView: React.FC = () => {
           </div>
         </div>
 
-        {/* Filter Miễn phí / Trả phí + MP3 & WAV Audio Format Switcher */}
+        {/* Filter Miễn phí / Trả phí + 128kbps & 320kbps Audio Format Switcher */}
         <div className="flex items-center gap-2.5 flex-wrap">
           <div className="flex items-center p-1 bg-black/30 rounded-2xl border border-white/[0.08] text-xs shadow-inner gap-0.5">
             <button
@@ -338,32 +338,32 @@ export const DesktopSongListView: React.FC = () => {
 
           <div className="flex items-center p-1 bg-black/30 rounded-2xl border border-white/[0.08] text-xs shadow-inner">
             <button
-              onClick={() => setPreferredAudioFormat('MP3')}
-              className={`px-4 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
-                preferredAudioFormat === 'MP3'
+              onClick={() => setPreferredAudioFormat('128')}
+              className={`px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                preferredAudioFormat === '128'
                   ? 'bg-sky-600 text-white shadow-md ring-1 ring-sky-400/40'
                   : 'text-white/55 hover:text-white'
               }`}
-              title="Phát tất cả ở định dạng MP3 (320kbps)"
+              title="Phát tất cả ở định dạng MP3 128kbps"
             >
-              MP3
+              128kbps
             </button>
             <button
-              onClick={() => setPreferredAudioFormat('WAV')}
-              className={`px-4 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
-                preferredAudioFormat === 'WAV'
+              onClick={() => setPreferredAudioFormat('320')}
+              className={`px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                preferredAudioFormat === '320'
                   ? 'bg-amber-600 text-white shadow-md ring-1 ring-amber-400/40'
                   : 'text-white/55 hover:text-white'
               }`}
-              title="Phát tất cả ở định dạng WAV chất lượng cao"
+              title="Phát tất cả ở định dạng MP3 320kbps chất lượng cao"
             >
-              WAV
+              320kbps
             </button>
           </div>
         </div>
       </div>
 
-      {/* Main Table: STT - TÊN BÀI - TÊN CA SỸ - LRC - THỜI LƯỢNG - MP3 HAY WAV - MUA - THÊM */}
+      {/* Main Table: STT - TÊN BÀI - TÊN CA SỸ - LRC - THỜI LƯỢNG - 128 HAY 320 - MUA - THÊM */}
       <div className="glass-panel rounded-2xl overflow-hidden transition-colors duration-200">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -374,7 +374,7 @@ export const DesktopSongListView: React.FC = () => {
                 <th className="py-3.5 px-4 min-w-[160px] whitespace-nowrap">TÊN CA SỸ</th>
                 <th className="py-3.5 px-4 text-center whitespace-nowrap min-w-[80px]">LRC</th>
                 <th className="py-3.5 px-4 text-center whitespace-nowrap min-w-[100px]">THỜI LƯỢNG</th>
-                <th className="py-3.5 px-4 text-center whitespace-nowrap min-w-[130px]">MP3 HAY WAV</th>
+                <th className="py-3.5 px-4 text-center whitespace-nowrap min-w-[130px]">128 HAY 320</th>
                 <th className="py-3.5 px-4 text-center whitespace-nowrap min-w-[110px]">MUA</th>
                 <th className="py-3.5 px-4 text-center whitespace-nowrap min-w-[90px]">THÊM</th>
               </tr>
@@ -506,36 +506,36 @@ export const DesktopSongListView: React.FC = () => {
                         {formatDuration(song.duration)}
                       </td>
 
-                      {/* 6: MP3 HAY WAV */}
+                      {/* 6: 128 HAY 320 */}
                       <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                         <div className="inline-flex items-center p-0.5 rounded-xl bg-black/35 border border-white/[0.09] text-[11px] font-bold">
                           <button
                             onClick={() => {
-                              setSongAudioFormat(song.id, 'MP3');
-                              playSong(song, 'MP3');
+                              setSongAudioFormat(song.id, '128');
+                              playSong(song, '128');
                             }}
                             className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                              activeFormat === 'MP3'
+                              activeFormat === '128'
                                 ? 'bg-sky-600 text-white shadow-sm ring-1 ring-sky-400/50'
                                 : 'text-white/50 hover:text-white hover:bg-white/5'
                             }`}
-                            title="Nghe bài này theo MP3 (320kbps)"
+                            title="Nghe bài này theo MP3 128kbps"
                           >
-                            MP3
+                            128
                           </button>
                           <button
                             onClick={() => {
-                              setSongAudioFormat(song.id, 'WAV');
-                              playSong(song, 'WAV');
+                              setSongAudioFormat(song.id, '320');
+                              playSong(song, '320');
                             }}
                             className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                              activeFormat === 'WAV'
+                              activeFormat === '320'
                                 ? 'bg-amber-600 text-white shadow-sm ring-1 ring-amber-400/50'
                                 : 'text-white/50 hover:text-white hover:bg-white/5'
                             }`}
-                            title="Nghe bài này theo WAV chất lượng cao"
+                            title="Nghe bài này theo MP3 320kbps chất lượng cao"
                           >
-                            WAV
+                            320
                           </button>
                         </div>
                       </td>
@@ -678,7 +678,7 @@ export const DesktopSongListView: React.FC = () => {
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left font-medium text-emerald-300 transition-colors cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-emerald-400" />
-                  <span>Tải nhạc về (MP3/WAV)</span>
+                  <span>Tải nhạc về (128/320)</span>
                 </button>
               )}
             </div>,

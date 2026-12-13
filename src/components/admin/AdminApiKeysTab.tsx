@@ -541,7 +541,7 @@ export const AdminApiKeysTab: React.FC = () => {
             <div>
               <p className="font-bold text-white">Chuẩn ZingMP3 / NCT + Proxy Có Chữ Ký</p>
               <p className="text-white/60 text-[11px] mt-0.5">
-                API danh sách trả JSON siêu gọn. Khi phát mới gọi <code className="text-emerald-300">/songs/:id/stream</code> lấy <code className="text-amber-300">streamUrls</code> có chữ ký bảo mật (ẩn link gốc <code className="text-white/80">320/WAV</code>).
+                API danh sách trả JSON siêu gọn. Khi phát mới gọi <code className="text-emerald-300">/songs/:id/stream</code> lấy <code className="text-amber-300">streamUrls</code> có chữ ký bảo mật (ẩn link gốc <code className="text-white/80">128/320</code>).
               </p>
             </div>
           </div>
@@ -550,7 +550,7 @@ export const AdminApiKeysTab: React.FC = () => {
             <div>
               <p className="font-bold text-white">1-Call Trang Chủ & Đồng Bộ Web</p>
               <p className="text-white/60 text-[11px] mt-0.5">
-                Gọi <code className="text-emerald-300">/api/v1/home</code> 1 lần duy nhất tải toàn bộ trang chủ. Đăng nhập <code className="text-emerald-300">/auth/login</code> để mua bài, tải lossless & đồng bộ cài đặt.
+                Gọi <code className="text-emerald-300">/api/v1/home</code> 1 lần duy nhất tải toàn bộ trang chủ. Đăng nhập <code className="text-emerald-300">/auth/login</code> để mua bài, tải 128/320kbps & đồng bộ cài đặt.
               </p>
             </div>
           </div>
@@ -903,11 +903,11 @@ Headers: { "x-api-key": "${activeKeyForSample}", "x-user-token": "(tùy chọn)"
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">2. Đăng nhập chung Web &amp; lấy Stream URL có chữ ký (320 / WAV):</p>
+              <p className="text-white/70 font-bold">2. Đăng nhập chung Web &amp; lấy Stream URL có chữ ký (128 / 320):</p>
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-amber-200 overflow-x-auto leading-relaxed">
 {`POST ${originUrl}/api/v1/auth/login  { email, password }
 GET  ${originUrl}/api/v1/songs/:id/stream
-→ Trả về streamUrls: { default, demo, mp3_128, mp3_320, wav } (hỗ trợ tua Range)`}
+→ Trả về streamUrls: { default, demo, mp3_128, mp3_320 } (hỗ trợ tua Range)`}
               </pre>
             </div>
 
@@ -962,7 +962,7 @@ GET  ${originUrl}/api/v1/me/following-artists`}
   "isPaid": false,              // true nếu bài trả phí
   "pricingType": "free",        // "free" | "paid"
   "requiresPurchase": false,    // true nếu là bài trả phí & tài khoản chưa mua
-  "hasFullAccess": true         // true -> được phát 320kbps/WAV & tải về không giới hạn 60s
+  "hasFullAccess": true         // true -> được phát 128/320kbps & tải về không giới hạn 60s
 }
 // Lọc riêng bài miễn phí hoặc trả phí:
 GET ${originUrl}/api/v1/songs?pricing=free&page=1&limit=10

@@ -72,6 +72,17 @@ interface RawSong {
   albumId?: string;
 }
 
+type AudioFormat = '128' | '320';
+
+function normalizeAudioFormat(val?: unknown): AudioFormat {
+  if (typeof val !== 'string') return '128';
+  const upper = val.trim().toUpperCase();
+  if (upper === '320' || upper === '320KBPS' || upper === 'WAV' || upper === 'LOSSLESS') {
+    return '320';
+  }
+  return '128';
+}
+
 interface MemberRecord {
   uid: string;
   email: string;
@@ -86,7 +97,7 @@ interface MemberRecord {
   usedVoucherCodes?: string[];
   theme?: string;
   crossfadeDuration?: number;
-  preferredAudioFormat?: 'MP3' | 'WAV';
+  preferredAudioFormat?: AudioFormat | 'MP3' | 'WAV';
   role?: 'admin' | 'user';
   lastCheckInDate?: string;
   checkInStreak?: number;
@@ -96,6 +107,7 @@ interface MemberRecord {
 interface SongMasterRecord {
   id?: string;
   price?: number;
+  mp3_128Url?: string;
   mp3Url?: string;
   wavUrl?: string;
   updatedAt?: string;
@@ -116,7 +128,7 @@ interface UserContext {
   usedVoucherCodes: string[];
   theme: string;
   crossfadeDuration: number;
-  preferredAudioFormat: 'MP3' | 'WAV';
+  preferredAudioFormat: AudioFormat;
   member: MemberRecord | null;
 }
 
@@ -469,8 +481,7 @@ async function loadOrInitUserContext(
     theme: typeof member.theme === 'string' && member.theme ? member.theme : 'purple',
     crossfadeDuration:
       typeof member.crossfadeDuration === 'number' ? member.crossfadeDuration : 3,
-    preferredAudioFormat:
-      member.preferredAudioFormat === 'WAV' ? 'WAV' : 'MP3',
+    preferredAudioFormat: normalizeAudioFormat(member.preferredAudioFormat),
     member,
   };
 }
@@ -478,7 +489,7 @@ async function loadOrInitUserContext(
 // =====================================================================
 // SIGNED STREAMING PROXY & WEEK KEY HELPERS (ZINGMP3 / NCT STYLE)
 // =====================================================================
-type StreamQuality = 'demo' | '128' | '320' | 'wav';
+type StreamQuality = 'demo' | '128' | '320';
 
 interface StreamGrant {
   songId: string;
@@ -630,13 +641,11 @@ function buildStreamUrlsForSong(
   const demoTarget = normalizeAudioUrl(song.demoUrl);
   const mp3128Target = normalizeAudioUrl(song.mp3_128Url);
   const mp3FullTarget = normalizeAudioUrl(song.mp3Url);
-  const wavTarget = normalizeAudioUrl(song.wavUrl);
 
   const urls: {
     demo: string | null;
     mp3_128: string | null;
     mp3_320: string | null;
-    wav: string | null;
     default: string | null;
   } = {
     demo: demoTarget
@@ -649,16 +658,17 @@ function buildStreamUrlsForSong(
           uid,
         })
       : null,
-    mp3_128: mp3128Target
-      ? createSignedStreamUrl(req, {
-          songId: song.id,
-          quality: '128',
-          targetUrl: mp3128Target,
-          title: song.title,
-          artists: song.artists,
-          uid,
-        })
-      : null,
+    mp3_128:
+      song.hasFullAccess && mp3128Target
+        ? createSignedStreamUrl(req, {
+            songId: song.id,
+            quality: '128',
+            targetUrl: mp3128Target,
+            title: song.title,
+            artists: song.artists,
+            uid,
+          })
+        : null,
     mp3_320:
       song.hasFullAccess && mp3FullTarget
         ? createSignedStreamUrl(req, {
@@ -670,22 +680,11 @@ function buildStreamUrlsForSong(
             uid,
           })
         : null,
-    wav:
-      song.hasFullAccess && wavTarget
-        ? createSignedStreamUrl(req, {
-            songId: song.id,
-            quality: 'wav',
-            targetUrl: wavTarget,
-            title: song.title,
-            artists: song.artists,
-            uid,
-          })
-        : null,
     default: null,
   };
   urls.default = song.hasFullAccess
-    ? urls.mp3_320 || urls.wav || urls.mp3_128 || urls.demo
-    : urls.demo || urls.mp3_128;
+    ? urls.mp3_320 || urls.mp3_128 || urls.demo
+    : urls.demo;
   return urls;
 }
 
@@ -844,11 +843,10 @@ function toCompactSong(
     likesCount: song.likesCount,
     hasLyrics: Array.isArray(song.lyrics) && song.lyrics.length > 0,
     demoUrl: song.demoUrl,
-    mp3_128Url: song.mp3_128Url,
     ...(includeLinks
       ? {
+          mp3_128Url: song.mp3_128Url,
           mp3Url: song.mp3Url,
-          wavUrl: song.wavUrl,
           audioUrl: song.audioUrl,
         }
       : {}),
@@ -956,23 +954,18 @@ function sanitizeSongForUser(
   const hasFullAccess = !isPaid || Boolean(userCtx?.isAdmin) || isUserBuyer;
 
   const demoUrl = normalizeAudioUrl(raw?.demoUrl) || null;
-  const mp3_128Url = normalizeAudioUrl(raw?.mp3_128Url) || null;
 
-  // Protected 320kbps MP3 & WAV Lossless ONLY exposed when free OR user owns / admin
-  const rawFullMp3 = masterRecord?.mp3Url || raw?.mp3Url || '';
-  const rawFullWav = masterRecord?.wavUrl || raw?.wavUrl || '';
+  // Protected 128kbps & 320kbps MP3 ONLY exposed when free OR user owns / admin
+  const raw128Mp3 = masterRecord?.mp3_128Url || raw?.mp3_128Url || '';
+  const rawFullMp3 = masterRecord?.mp3Url || raw?.mp3Url || raw?.wavUrl || '';
+  const mp3_128Url = hasFullAccess && raw128Mp3 ? normalizeAudioUrl(raw128Mp3) || null : null;
   const fullMp3 = hasFullAccess && rawFullMp3 ? normalizeAudioUrl(rawFullMp3) || null : null;
-  const fullWav = hasFullAccess && rawFullWav ? normalizeAudioUrl(rawFullWav) || null : null;
 
   const audioUrl = hasFullAccess
-    ? fullWav || fullMp3 || mp3_128Url || demoUrl || null
-    : demoUrl || mp3_128Url || null;
+    ? fullMp3 || mp3_128Url || demoUrl || null
+    : demoUrl || null;
 
-  const availableStreamType = hasFullAccess
-    ? 'full'
-    : mp3_128Url
-    ? '128kbps'
-    : 'demo';
+  const availableStreamType = hasFullAccess ? 'full' : 'demo';
 
   return {
     id,
@@ -990,7 +983,7 @@ function sanitizeSongForUser(
     composer: raw?.composer || raw?.artists || 'XuanKen',
     genre: raw?.genre || 'Việt Nam, V-Pop',
     provider: raw?.provider || 'XuanKen Official',
-    audioFormat: raw?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
+    audioFormat: normalizeAudioFormat(raw?.audioFormat),
     price,
     isFree: !isPaid,
     isPaid,
@@ -1008,7 +1001,6 @@ function sanitizeSongForUser(
     demoUrl,
     mp3_128Url,
     mp3Url: fullMp3,
-    wavUrl: fullWav,
     audioUrl,
     lyrics: Array.isArray(raw?.lyrics) ? raw.lyrics : [],
     lrcRaw: raw?.lrcRaw || null,
@@ -1031,12 +1023,12 @@ function sanitizeAlbumSongForUser(
   const hasFullAccess = !isPaid || Boolean(userCtx?.isAdmin) || isUserBuyer;
 
   const demoUrl = normalizeAudioUrl(raw?.demoUrl) || null;
-  const mp3_128Url = normalizeAudioUrl(raw?.mp3_128Url) || null;
-  const fullMp3 = hasFullAccess && raw?.mp3Url ? normalizeAudioUrl(raw.mp3Url) || null : null;
-  const fullWav = hasFullAccess && raw?.wavUrl ? normalizeAudioUrl(raw.wavUrl) || null : null;
+  const mp3_128Url = hasFullAccess && raw?.mp3_128Url ? normalizeAudioUrl(raw.mp3_128Url) || null : null;
+  const rawFullMp3 = raw?.mp3Url || raw?.wavUrl || '';
+  const fullMp3 = hasFullAccess && rawFullMp3 ? normalizeAudioUrl(rawFullMp3) || null : null;
   const audioUrl = hasFullAccess
-    ? fullWav || fullMp3 || mp3_128Url || demoUrl || null
-    : demoUrl || mp3_128Url || null;
+    ? fullMp3 || mp3_128Url || demoUrl || null
+    : demoUrl || null;
 
   return {
     id,
@@ -1048,7 +1040,7 @@ function sanitizeAlbumSongForUser(
       typeof raw?.duration === 'number' && raw.duration > 0
         ? raw.duration
         : 210,
-    audioFormat: raw?.audioFormat === 'WAV' ? 'WAV' : 'MP3',
+    audioFormat: normalizeAudioFormat(raw?.audioFormat),
     coverImage: normalizeLegacyLogoUrl(raw?.coverImage) || albumCover,
     price,
     isFree: !isPaid,
@@ -1058,12 +1050,11 @@ function sanitizeAlbumSongForUser(
     requiresPurchase: isPaid && !hasFullAccess,
     hasFullAccess,
     audioProtected: !hasFullAccess,
-    availableStreamType: hasFullAccess ? 'full' : mp3_128Url ? '128kbps' : 'demo',
+    availableStreamType: hasFullAccess ? 'full' : 'demo',
     playCount: typeof raw?.playCount === 'number' ? raw.playCount : 0,
     demoUrl,
     mp3_128Url,
     mp3Url: fullMp3,
-    wavUrl: fullWav,
     audioUrl,
     lyrics: Array.isArray(raw?.lyrics) ? raw.lyrics : [],
     lrcRaw: raw?.lrcRaw || null,
@@ -1921,7 +1912,11 @@ async function startServer() {
       for (const [key, raw] of songEntries) {
         const id = raw?.id || key;
         const m = mastersMap[id];
-        for (const u of [raw?.demoUrl, raw?.mp3_128Url, m?.mp3Url || raw?.mp3Url, m?.wavUrl || raw?.wavUrl]) {
+        for (const u of [
+          raw?.demoUrl,
+          m?.mp3_128Url || raw?.mp3_128Url,
+          m?.mp3Url || raw?.mp3Url || m?.wavUrl || raw?.wavUrl,
+        ]) {
           if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
         }
       }
@@ -1934,7 +1929,7 @@ async function startServer() {
       for (const alb of rawAlbumsList) {
         const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
         for (const t of tracks) {
-          for (const u of [t?.demoUrl, t?.mp3Url, t?.wavUrl]) {
+          for (const u of [t?.demoUrl, t?.mp3_128Url, t?.mp3Url, t?.wavUrl]) {
             if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
           }
         }
@@ -1961,15 +1956,13 @@ async function startServer() {
           const m = mastersMap[id];
           const fields = {
             demoUrl: String(raw?.demoUrl || '').trim(),
-            mp3_128Url: String(raw?.mp3_128Url || '').trim(),
-            mp3Url: String(m?.mp3Url || raw?.mp3Url || '').trim(),
-            wavUrl: String(m?.wavUrl || raw?.wavUrl || '').trim(),
+            mp3_128Url: String(m?.mp3_128Url || raw?.mp3_128Url || '').trim(),
+            mp3Url: String(m?.mp3Url || raw?.mp3Url || m?.wavUrl || raw?.wavUrl || '').trim(),
           };
           const probes = {
             demoUrl: fields.demoUrl ? probeMap.get(fields.demoUrl) || null : null,
             mp3_128Url: fields.mp3_128Url ? probeMap.get(fields.mp3_128Url) || null : null,
             mp3Url: fields.mp3Url ? probeMap.get(fields.mp3Url) || null : null,
-            wavUrl: fields.wavUrl ? probeMap.get(fields.wavUrl) || null : null,
           };
 
           const presentProbes = Object.values(probes).filter(Boolean) as LinkProbeOutcome[];
@@ -2017,7 +2010,7 @@ async function startServer() {
         const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
         for (const t of tracks) {
           totalAlbumTracks += 1;
-          const u = String(t?.mp3Url || t?.demoUrl || t?.wavUrl || '').trim();
+          const u = String(t?.mp3Url || t?.mp3_128Url || t?.demoUrl || t?.wavUrl || '').trim();
           const p = u ? probeMap.get(u) : null;
           if (!p || !p.ok) brokenAlbumTracks += 1;
         }
@@ -2075,16 +2068,15 @@ async function startServer() {
         demoUrl?: string;
         mp3_128Url?: string;
         mp3Url?: string;
-        wavUrl?: string;
       }> = [];
 
       if (mode === 'replace') {
         const findText = typeof req.body?.findText === 'string' ? req.body.findText.trim() : '';
         const replaceText = typeof req.body?.replaceText === 'string' ? req.body.replaceText.trim() : '';
-        const allowedFields = new Set(['demoUrl', 'mp3_128Url', 'mp3Url', 'wavUrl']);
+        const allowedFields = new Set(['demoUrl', 'mp3_128Url', 'mp3Url']);
         const targetFields: string[] = Array.isArray(req.body?.fields)
           ? req.body.fields.filter((f: any) => allowedFields.has(String(f)))
-          : ['demoUrl', 'mp3_128Url', 'mp3Url', 'wavUrl'];
+          : ['demoUrl', 'mp3_128Url', 'mp3Url'];
 
         if (!findText) {
           res.status(400).json({ success: false, error: 'Vui lòng nhập chuỗi link cũ cần tìm.' });
@@ -2100,7 +2092,7 @@ async function startServer() {
           let changed = false;
 
           for (const f of targetFields) {
-            if (f === 'demoUrl' || f === 'mp3_128Url') {
+            if (f === 'demoUrl') {
               const cur = String((raw as any)?.[f] || '');
               if (cur.includes(findText)) {
                 const next = cur.split(findText).join(replaceText);
@@ -2112,7 +2104,11 @@ async function startServer() {
               if (cur.includes(findText)) {
                 const next = cur.split(findText).join(replaceText);
                 masterPatch[f] = next;
-                if (!isPaid) songPatch[f] = next;
+                if (!isPaid) {
+                  songPatch[f] = next;
+                } else {
+                  songPatch[f] = '';
+                }
                 changed = true;
               }
             }
@@ -2160,16 +2156,15 @@ async function startServer() {
           const masterPatch: Record<string, any> = {};
 
           if (typeof item.demoUrl === 'string') songPatch.demoUrl = normalizeAudioUrl(item.demoUrl);
-          if (typeof item.mp3_128Url === 'string') songPatch.mp3_128Url = normalizeAudioUrl(item.mp3_128Url);
+          if (typeof item.mp3_128Url === 'string') {
+            const clean128 = normalizeAudioUrl(item.mp3_128Url);
+            masterPatch.mp3_128Url = clean128;
+            songPatch.mp3_128Url = isPaid ? '' : clean128;
+          }
           if (typeof item.mp3Url === 'string') {
             const cleanMp3 = normalizeAudioUrl(item.mp3Url);
             masterPatch.mp3Url = cleanMp3;
-            if (!isPaid) songPatch.mp3Url = cleanMp3;
-          }
-          if (typeof item.wavUrl === 'string') {
-            const cleanWav = normalizeAudioUrl(item.wavUrl);
-            masterPatch.wavUrl = cleanWav;
-            if (!isPaid) songPatch.wavUrl = cleanWav;
+            songPatch.mp3Url = isPaid ? '' : cleanMp3;
           }
 
           if (Object.keys(masterPatch).length > 0) {
@@ -2218,8 +2213,10 @@ async function startServer() {
       const songId = String(req.params.id || '').trim();
       const qualityRaw = String(req.query.q || 'demo').trim();
       const quality: StreamQuality =
-        qualityRaw === 'wav' || qualityRaw === '320' || qualityRaw === '128'
-          ? qualityRaw
+        qualityRaw === '320' || qualityRaw === 'wav'
+          ? '320'
+          : qualityRaw === '128'
+          ? '128'
           : 'demo';
       const uid = String(req.query.uid || 'guest');
       const grantId = String(req.query.g || '');
@@ -2253,20 +2250,18 @@ async function startServer() {
         return songData;
       };
 
-      // Fallback if container restarted while signed URL is still valid
+      // Fallback if container restarted while signed URL is still valid (only resolve full links for free songs without grant)
       if (!targetUrl) {
         const raw = await loadSongRecord();
         if (raw) {
           const isFreeSong = (Number(raw.price) || 0) <= 0;
-          if (quality === '128') {
-            targetUrl = normalizeAudioUrl(raw.mp3_128Url);
-          } else if (quality === 'demo') {
+          if (quality === 'demo') {
             targetUrl = normalizeAudioUrl(raw.demoUrl);
           } else if (isFreeSong) {
             targetUrl =
-              quality === 'wav'
-                ? normalizeAudioUrl(raw.wavUrl || raw.mp3Url || raw.mp3_128Url || raw.demoUrl)
-                : normalizeAudioUrl(raw.mp3Url || raw.wavUrl || raw.mp3_128Url || raw.demoUrl);
+              quality === '320'
+                ? normalizeAudioUrl(raw.mp3Url || raw.wavUrl || raw.mp3_128Url || raw.demoUrl)
+                : normalizeAudioUrl(raw.mp3_128Url || raw.mp3Url || raw.demoUrl);
           }
         }
       }
@@ -2288,12 +2283,13 @@ async function startServer() {
       const candidateUrls: string[] = [normalizeAudioUrl(targetUrl)].filter(Boolean);
       const raw = await loadSongRecord();
       if (raw) {
-        const extraFallbacks = [
-          normalizeAudioUrl(raw.mp3_128Url),
-          normalizeAudioUrl(raw.demoUrl),
-        ];
-        if ((Number(raw.price) || 0) <= 0) {
-          extraFallbacks.unshift(normalizeAudioUrl(raw.mp3Url), normalizeAudioUrl(raw.wavUrl));
+        const isFreeSong = (Number(raw.price) || 0) <= 0;
+        const extraFallbacks = [normalizeAudioUrl(raw.demoUrl)];
+        if (isFreeSong) {
+          extraFallbacks.unshift(
+            normalizeAudioUrl(raw.mp3Url || raw.wavUrl),
+            normalizeAudioUrl(raw.mp3_128Url)
+          );
         }
         for (const fb of extraFallbacks) {
           if (fb && !candidateUrls.includes(fb)) {
@@ -2337,8 +2333,8 @@ async function startServer() {
         return;
       }
 
-      const ext = quality === 'wav' ? 'wav' : 'mp3';
-      const defaultMime = quality === 'wav' ? 'audio/wav' : 'audio/mpeg';
+      const ext = 'mp3';
+      const defaultMime = 'audio/mpeg';
       const contentType = upstreamRes.headers.get('content-type') || defaultMime;
       const contentLength = upstreamRes.headers.get('content-length');
       const contentRange = upstreamRes.headers.get('content-range');
@@ -2405,9 +2401,9 @@ async function startServer() {
         : { authenticated: false },
       rules: {
         compactLists:
-          'Các API danh sách (/home, /songs, /charts, /search) trả về dữ liệu gọn nhẹ và tự động ẩn link 320kbps/WAV (chỉ trả demoUrl & mp3_128Url). Khi bấm nghe bài nào mới gọi GET /api/v1/songs/:id/stream để lấy link phát bảo mật có chữ ký (streamUrls).',
+          'Các API danh sách (/home, /songs, /charts, /search) trả về dữ liệu gọn nhẹ và tự động ẩn link 128kbps & 320kbps của bài trả phí (chỉ trả demoUrl). Khi bấm nghe bài nào mới gọi GET /api/v1/songs/:id/stream để lấy link phát bảo mật có chữ ký (streamUrls: demo, mp3_128, mp3_320).',
         purchasedAudio:
-          'Khi gửi kèm x-user-token (hoặc Bearer idToken cùng x-api-key) của tài khoản đã mua bài hát, /songs/:id/stream và /songs/:id/download tự động mở khóa chất lượng 320kbps & WAV Lossless.',
+          'Khi gửi kèm x-user-token (hoặc Bearer idToken cùng x-api-key) của tài khoản đã mua bài hát, /songs/:id/stream và /songs/:id/download tự động mở khóa chất lượng MP3 128kbps & MP3 320kbps.',
         personalPlaylists:
           'Playlist cá nhân riêng tư theo từng tài khoản. Không có tài khoản hoặc tài khoản khác không thể xem playlist cá nhân của người khác.',
         verifiedArtists:
@@ -2927,17 +2923,22 @@ async function startServer() {
       }>(`users/${user.uid}/audio_settings`, user.idToken);
 
       const audio = audioRes.ok && audioRes.data ? audioRes.data : {};
+      const normalizedMap: Record<string, AudioFormat> = {};
+      if (audio.formatMap && typeof audio.formatMap === 'object') {
+        Object.entries(audio.formatMap).forEach(([k, v]) => {
+          normalizedMap[k] = normalizeAudioFormat(v);
+        });
+      }
       res.json({
         success: true,
         data: {
           theme: user.theme,
-          preferredAudioFormat:
-            audio.preferredFormat === 'WAV' || user.preferredAudioFormat === 'WAV' ? 'WAV' : 'MP3',
+          preferredAudioFormat: normalizeAudioFormat(audio.preferredFormat || user.preferredAudioFormat),
           crossfadeDuration:
             typeof audio.crossfadeDuration === 'number'
               ? audio.crossfadeDuration
               : user.crossfadeDuration,
-          formatMap: audio.formatMap || {},
+          formatMap: normalizedMap,
         },
       });
     } catch (err: any) {
@@ -2957,7 +2958,7 @@ async function startServer() {
         memberPatch.theme = req.body.theme.trim();
       }
       if (typeof req.body?.preferredAudioFormat === 'string') {
-        const fmt = req.body.preferredAudioFormat.toUpperCase() === 'WAV' ? 'WAV' : 'MP3';
+        const fmt = normalizeAudioFormat(req.body.preferredAudioFormat);
         memberPatch.preferredAudioFormat = fmt;
         audioPatch.preferredFormat = fmt;
       }
@@ -2967,7 +2968,11 @@ async function startServer() {
         audioPatch.crossfadeDuration = cf;
       }
       if (req.body?.formatMap && typeof req.body.formatMap === 'object') {
-        audioPatch.formatMap = req.body.formatMap;
+        const normalizedMap: Record<string, AudioFormat> = {};
+        Object.entries(req.body.formatMap).forEach(([k, v]) => {
+          normalizedMap[k] = normalizeAudioFormat(v);
+        });
+        audioPatch.formatMap = normalizedMap;
       }
 
       if (Object.keys(memberPatch).length > 0) {
@@ -3479,7 +3484,6 @@ async function startServer() {
           demoUrl: found.demoUrl,
           mp3_128Url: found.mp3_128Url,
           mp3Url: found.mp3Url,
-          wavUrl: found.wavUrl,
           audioUrl: found.audioUrl,
         },
       });
@@ -3500,25 +3504,23 @@ async function startServer() {
         res.status(req.userContext ? 403 : 401).json({
           success: false,
           code: 'PURCHASE_REQUIRED',
-          error: 'Bạn cần mua bản quyền bài hát này trước khi tải chất lượng cao (320kbps / WAV).',
+          error: 'Bạn cần mua bản quyền bài hát này trước khi tải chất lượng cao (128kbps / 320kbps).',
         });
         return;
       }
 
-      const formatParam = String(req.query.format || found.audioFormat || 'MP3').toUpperCase();
-      const wantWav = formatParam === 'WAV' && Boolean(found.wavUrl);
-      const targetUrl = wantWav
-        ? found.wavUrl
-        : found.mp3Url || found.wavUrl || found.mp3_128Url || found.demoUrl;
+      const requestedFormat = normalizeAudioFormat(req.query.format || found.audioFormat || '320');
+      const targetUrl =
+        requestedFormat === '320'
+          ? found.mp3Url || found.mp3_128Url || found.demoUrl
+          : found.mp3_128Url || found.mp3Url || found.demoUrl;
       if (!targetUrl) {
         res.status(404).json({ success: false, error: 'Bài hát chưa có file tải về.' });
         return;
       }
 
       const quality: StreamQuality =
-        targetUrl === found.wavUrl
-          ? 'wav'
-          : targetUrl === found.mp3Url
+        targetUrl === found.mp3Url
           ? '320'
           : targetUrl === found.mp3_128Url
           ? '128'
@@ -3541,15 +3543,15 @@ async function startServer() {
 
       const cleanTitle = found.title.replace(/[\\/:*?"<>|]/g, '').trim() || found.id;
       const cleanArtists = found.artists.replace(/[\\/:*?"<>|]/g, '').trim() || 'XuanKen';
-      const ext = quality === 'wav' ? 'wav' : 'mp3';
+      const formatLabel = quality === '320' ? '320' : quality === '128' ? '128' : '128';
 
       res.json({
         success: true,
         data: {
           songId: found.id,
           title: found.title,
-          format: quality === 'wav' ? 'WAV' : 'MP3',
-          fileName: `[XuanKen Music] ${cleanTitle} - ${cleanArtists}.${ext}`,
+          format: formatLabel,
+          fileName: `[XuanKen Music] ${cleanTitle} - ${cleanArtists} (${formatLabel}kbps).mp3`,
           expiresInSeconds: Math.round(STREAM_TTL_MS / 1000),
           downloadUrl: signedDownloadUrl,
         },
@@ -3962,7 +3964,7 @@ async function startServer() {
       res.status(201).json({
         success: true,
         alreadyPurchased: false,
-        message: `Mua thành công bài hát "${unlockedSong.title}"! Đã mở khóa link chất lượng cao (320kbps / WAV).`,
+        message: `Mua thành công bài hát "${unlockedSong.title}"! Đã mở khóa link chất lượng cao (128kbps / 320kbps).`,
         purchase: purchaseRecord,
         balance: newBalance,
         purchasedSongIds: nextPurchased,

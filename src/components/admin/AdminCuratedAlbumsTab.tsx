@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ExclusiveAlbum, AlbumSong, AudioFormat } from '../../types/music';
+import { normalizeAudioFormat } from '../../utils/audioUrlUtils';
 import { audioEngine } from '../../services/audioEngine';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
@@ -72,9 +73,8 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
   const [editingSongId, setEditingSongId] = useState<string | null>(null);
   const [songTitle, setSongTitle] = useState('');
   const [songArtists, setSongArtists] = useState('XuanKen');
-  const [songAudioFormat, setSongAudioFormat] = useState<AudioFormat>('MP3');
+  const [songAudioFormat, setSongAudioFormat] = useState<AudioFormat>('128');
   const [songMp3Url, setSongMp3Url] = useState('');
-  const [songWavUrl, setSongWavUrl] = useState('');
   const [songDemoUrl, setSongDemoUrl] = useState('');
   const [songCoverImage, setSongCoverImage] = useState('');
   const [songDurationMins, setSongDurationMins] = useState('3');
@@ -326,9 +326,8 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
     setEditingSongId(null);
     setSongTitle('');
     setSongArtists(activeAlbum?.artist || 'XuanKen');
-    setSongAudioFormat('MP3');
+    setSongAudioFormat('128');
     setSongMp3Url('');
-    setSongWavUrl('');
     setSongDemoUrl('');
     setSongCoverImage(activeAlbum?.coverImage || '');
     setSongDurationMins('3');
@@ -342,9 +341,8 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
     setEditingSongId(song.id);
     setSongTitle(song.title);
     setSongArtists(song.artists);
-    setSongAudioFormat(song.audioFormat || 'MP3');
-    setSongMp3Url(song.mp3Url || '');
-    setSongWavUrl(song.wavUrl || '');
+    setSongAudioFormat(normalizeAudioFormat(song.audioFormat));
+    setSongMp3Url(song.mp3Url || song.wavUrl || '');
     setSongDemoUrl(song.demoUrl || '');
     setSongCoverImage(song.coverImage || activeAlbum?.coverImage || '');
     const m = Math.floor((song.duration || 210) / 60);
@@ -388,7 +386,6 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
           artists: songArtists.trim(),
           audioFormat: songAudioFormat,
           mp3Url: songMp3Url.trim() || undefined,
-          wavUrl: songWavUrl.trim() || undefined,
           demoUrl: songDemoUrl.trim() || undefined,
           coverImage: songCoverImage.trim() || activeAlbum?.coverImage || undefined,
           duration: finalDuration,
@@ -402,7 +399,6 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
           artists: songArtists.trim(),
           audioFormat: songAudioFormat,
           mp3Url: songMp3Url.trim() || undefined,
-          wavUrl: songWavUrl.trim() || undefined,
           demoUrl: songDemoUrl.trim() || undefined,
           coverImage: songCoverImage.trim() || activeAlbum?.coverImage || undefined,
           duration: finalDuration,
@@ -723,11 +719,11 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                           </div>
 
                           <span className={`text-[10px] font-black px-2 py-0.5 rounded ${
-                            song.audioFormat === 'WAV'
+                            song.audioFormat === '320'
                               ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                               : 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
                           }`}>
-                            {song.audioFormat || 'MP3'}
+                            {song.audioFormat === '320' ? '320kbps' : '128kbps'}
                           </span>
 
                           <span className="text-xs font-mono text-white/55 sm:w-11 sm:text-right">
@@ -1067,7 +1063,7 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
 
             <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
               <p className="text-xs font-bold text-white truncate">{activeSongToDelete.title}</p>
-              <p className="text-[11px] text-white/60 truncate mt-0.5">{activeSongToDelete.artists} • {activeSongToDelete.audioFormat}</p>
+              <p className="text-[11px] text-white/60 truncate mt-0.5">{activeSongToDelete.artists} • {activeSongToDelete.audioFormat === '320' ? '320kbps' : '128kbps'}</p>
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/10">
@@ -1342,8 +1338,8 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                     onChange={(e) => setSongAudioFormat(e.target.value as AudioFormat)}
                     className="w-full bg-zinc-900 border border-white/15 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none focus:border-purple-500"
                   >
-                    <option value="MP3">MP3 (320kbps High Quality)</option>
-                    <option value="WAV">WAV (24-bit Lossless Studio Master)</option>
+                    <option value="128">MP3 (128kbps Tiêu chuẩn)</option>
+                    <option value="320">MP3 (320kbps Chất lượng cao)</option>
                   </select>
                 </div>
 
@@ -1431,13 +1427,13 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
               <div className="space-y-3 p-3.5 rounded-2xl bg-white/5 border border-white/10">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-white text-xs">Liên Kết Âm Thanh</span>
-                  <span className="text-[10px] text-white/50">Dán link MP3 hoặc WAV</span>
+                  <span className="text-[10px] text-white/50">Dán link MP3 (128kbps / 320kbps)</span>
                 </div>
 
                 {/* MP3 URL */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-white/70 font-semibold text-[11px]">Link Nhạc MP3 (320kbps)</label>
+                    <label className="text-white/70 font-semibold text-[11px]">Link Nhạc MP3</label>
                     {songMp3Url && (
                       <button
                         type="button"
@@ -1458,34 +1454,6 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
                       if (songMp3Url) handleAutoDetectDuration(songMp3Url);
                     }}
                     placeholder="https://.../song.mp3"
-                    className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-
-                {/* WAV URL */}
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-white/70 font-semibold text-[11px]">Link Nhạc WAV (Lossless)</label>
-                    {songWavUrl && (
-                      <button
-                        type="button"
-                        onClick={() => handleAutoDetectDuration(songWavUrl)}
-                        disabled={isDetectingDuration}
-                        className="text-[10px] text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <Clock className="w-3 h-3" />
-                        <span>{isDetectingDuration ? 'Đang đo...' : 'Tự đo thời lượng'}</span>
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    type="url"
-                    value={songWavUrl}
-                    onChange={(e) => setSongWavUrl(e.target.value)}
-                    onBlur={() => {
-                      if (!songMp3Url && songWavUrl) handleAutoDetectDuration(songWavUrl);
-                    }}
-                    placeholder="https://.../song.wav"
                     className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-purple-500"
                   />
                 </div>

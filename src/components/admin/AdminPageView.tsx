@@ -49,7 +49,7 @@ import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
 import { ArtistNames } from '../common/ArtistNames';
 import { ARTIST_DEFAULT_COVER_URL, normalizeArtistKey, parseArtistNames } from '../../utils/artistUtils';
-import { normalizeAudioUrl } from '../../utils/audioUrlUtils';
+import { normalizeAudioFormat, normalizeAudioUrl } from '../../utils/audioUrlUtils';
 
 export const AdminPageView: React.FC = () => {
   const {
@@ -233,13 +233,12 @@ export const AdminPageView: React.FC = () => {
   const [genre, setGenre] = useState('Việt Nam, V-Pop');
   const [releaseDate, setReleaseDate] = useState('2026');
   const [provider, setProvider] = useState('XuanKen Official');
-  const [audioFormat, setAudioFormat] = useState<AudioFormat>('MP3');
+  const [audioFormat, setAudioFormat] = useState<AudioFormat>('128');
   const [pricingMode, setPricingMode] = useState<'free' | 'paid'>('paid');
   const [price, setPrice] = useState('20000');
   const [demoUrl, setDemoUrl] = useState('');
   const [mp3128Url, setMp3128Url] = useState('');
   const [mp3Url, setMp3Url] = useState('');
-  const [wavUrl, setWavUrl] = useState('');
   const [coverImage, setCoverImage] = useState('https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
   const [durationMinutes, setDurationMinutes] = useState('3');
   const [durationSeconds, setDurationSeconds] = useState('30');
@@ -502,7 +501,7 @@ export const AdminPageView: React.FC = () => {
     setReleaseDate(new Date().getFullYear().toString());
     setProvider('XuanKen Official');
     setCoverImage('https://res.cloudinary.com/karaokenbpro-ga/image/upload/v1795941777/IMAGE/LOGOOFFICIAL.webp');
-    setAudioFormat('MP3');
+    setAudioFormat('128');
     const defaultPaidPrice = Math.max(1000, siteSettings?.defaultSongPrice || 20000);
     setPricingMode('paid');
     setPrice(defaultPaidPrice.toString());
@@ -512,7 +511,6 @@ export const AdminPageView: React.FC = () => {
     setDemoUrl('');
     setMp3128Url('');
     setMp3Url('');
-    setWavUrl('');
     setLrcType('text');
     setLrcRaw('');
     setLrcUrl('');
@@ -531,7 +529,7 @@ export const AdminPageView: React.FC = () => {
     setReleaseDate(song.releaseDate || new Date().getFullYear().toString());
     setProvider(song.provider || 'XuanKen Official');
     setCoverImage(song.coverImage || '');
-    setAudioFormat(song.audioFormat);
+    setAudioFormat(normalizeAudioFormat(song.audioFormat));
     const numericPrice = typeof song.price === 'number' ? song.price : Number(song.price) || 0;
     setPricingMode(numericPrice <= 0 ? 'free' : 'paid');
     setPrice(numericPrice.toString());
@@ -542,7 +540,6 @@ export const AdminPageView: React.FC = () => {
     setDemoUrl(song.demoUrl || '');
     setMp3128Url(song.mp3_128Url || '');
     setMp3Url(song.mp3Url || '');
-    setWavUrl(song.wavUrl || '');
     setLrcType(song.lrcUrl ? 'link' : 'text');
     setLrcRaw(song.lrcRaw || '');
     setLrcUrl(song.lrcUrl || '');
@@ -550,15 +547,15 @@ export const AdminPageView: React.FC = () => {
     setSongSaveError(null);
     setIsSongModalOpen(true);
 
-    // Ensure latest protected 320kbps & WAV links are fetched from song_masters if missing in local state
-    if (!song.mp3Url && !song.wavUrl) {
+    // Ensure latest protected 128kbps & 320kbps links are fetched from song_masters if missing in local state
+    if (!song.mp3_128Url || !song.mp3Url) {
       const targetId = song.id;
       MusicService.fetchSongMasterById(targetId).then((master) => {
         if (!master) return;
         setEditingSongId((currentId) => {
           if (currentId !== targetId) return currentId;
+          if (master.mp3_128Url) setMp3128Url((prev) => prev || master.mp3_128Url || '');
           if (master.mp3Url) setMp3Url((prev) => prev || master.mp3Url || '');
-          if (master.wavUrl) setWavUrl((prev) => prev || master.wavUrl || '');
           return currentId;
         });
       });
@@ -634,7 +631,6 @@ export const AdminPageView: React.FC = () => {
             demoUrl: normalizeAudioUrl(demoUrl),
             mp3_128Url: normalizeAudioUrl(mp3128Url),
             mp3Url: normalizeAudioUrl(mp3Url),
-            wavUrl: normalizeAudioUrl(wavUrl),
             lrcUrl: lrcType === 'link' ? lrcUrl.trim() : '',
             lrcRaw: lrcType === 'text' ? lrcRaw : '',
             lyrics: parsedLyrics,
@@ -680,7 +676,6 @@ export const AdminPageView: React.FC = () => {
           demoUrl: normalizeAudioUrl(demoUrl),
           mp3_128Url: normalizeAudioUrl(mp3128Url),
           mp3Url: normalizeAudioUrl(mp3Url),
-          wavUrl: normalizeAudioUrl(wavUrl),
           lrcUrl: lrcType === 'link' ? lrcUrl.trim() : '',
           lrcRaw: lrcType === 'text' ? lrcRaw : '',
           lyrics: parsedLyrics,
@@ -1113,12 +1108,12 @@ export const AdminPageView: React.FC = () => {
                             <p className="font-bold text-white text-xs truncate">{song.title}</p>
                             <span
                               className={`px-1.5 py-0.5 rounded font-black text-[9px] shrink-0 ${
-                                song.audioFormat === 'WAV'
+                                song.audioFormat === '320'
                                   ? 'bg-amber-500/20 text-amber-300'
                                   : 'bg-blue-500/20 text-blue-300'
                               }`}
                             >
-                              {song.audioFormat}
+                              {song.audioFormat === '320' ? '320k' : '128k'}
                             </span>
                           </div>
                           <div className="text-[11px] text-white/60 truncate mt-0.5">
@@ -1151,7 +1146,6 @@ export const AdminPageView: React.FC = () => {
                           <span className={`px-1.5 py-0.5 rounded font-bold ${song.demoUrl ? 'bg-purple-500/20 text-purple-300' : 'bg-white/5 text-white/30'}`}>Demo</span>
                           <span className={`px-1.5 py-0.5 rounded font-bold ${song.mp3_128Url ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/5 text-white/30'}`}>128</span>
                           <span className={`px-1.5 py-0.5 rounded font-bold ${song.mp3Url ? 'bg-blue-500/20 text-blue-300' : 'bg-white/5 text-white/30'}`}>320</span>
-                          <span className={`px-1.5 py-0.5 rounded font-bold ${song.wavUrl ? 'bg-amber-500/20 text-amber-300' : 'bg-white/5 text-white/30'}`}>WAV</span>
                           {song.lrcRaw || song.lrcUrl ? (
                             <span className="px-1.5 py-0.5 rounded font-bold bg-cyan-500/20 text-cyan-300">LRC</span>
                           ) : null}
@@ -1228,12 +1222,12 @@ export const AdminPageView: React.FC = () => {
                           <td className="py-3 px-4 text-center">
                             <span
                               className={`px-2 py-0.5 rounded font-black text-[10px] ${
-                                song.audioFormat === 'WAV'
+                                song.audioFormat === '320'
                                   ? 'bg-amber-500/20 text-amber-300'
                                   : 'bg-blue-500/20 text-blue-300'
                               }`}
                             >
-                              {song.audioFormat}
+                              {song.audioFormat === '320' ? '320kbps' : '128kbps'}
                             </span>
                           </td>
                           <td className="py-3 px-4 text-center font-mono font-bold whitespace-nowrap">
@@ -1275,14 +1269,6 @@ export const AdminPageView: React.FC = () => {
                                 title={song.mp3Url || 'Chưa có link MP3 320kbps'}
                               >
                                 320
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded font-bold ${
-                                  song.wavUrl ? 'bg-amber-500/20 text-amber-300' : 'bg-white/5 text-white/30'
-                                }`}
-                                title={song.wavUrl || 'Chưa có link wav'}
-                              >
-                                WAV
                               </span>
                             </div>
                           </td>
@@ -1641,7 +1627,7 @@ export const AdminPageView: React.FC = () => {
               Các quy tắc (Security Rules) đã được cấu hình chặt chẽ theo tiêu chuẩn Zero-Trust và Phân quyền theo vai trò (RBAC/ABAC):
             </p>
             <ul className="list-disc list-inside space-y-1.5 text-white/70 pl-1">
-              <li><strong className="text-white">Tách biệt link 128/Demo & 320/WAV:</strong> Nhánh công khai <code className="text-emerald-300">songs</code> chỉ giữ <code className="text-purple-300">demoUrl</code> & <code className="text-emerald-300">mp3_128Url</code>; link chất lượng cao <code className="text-blue-300">mp3Url (320kbps)</code> và <code className="text-amber-300">wavUrl (Lossless)</code> được tách riêng sang nhánh bảo mật <code className="text-amber-300">song_masters</code> — chỉ người đã mua (<code className="text-white">user_purchases</code> / <code className="text-white">purchasedSongIds</code>) hoặc Admin mới đọc được.</li>
+              <li><strong className="text-white">Tách biệt link Demo &amp; Bảo mật 128/320kbps:</strong> Nhánh công khai <code className="text-emerald-300">songs</code> chỉ giữ <code className="text-purple-300">demoUrl</code>; cả 2 link chất lượng cao <code className="text-emerald-300">mp3_128Url (128kbps)</code> và <code className="text-blue-300">mp3Url (320kbps)</code> được tách riêng sang nhánh bảo mật <code className="text-amber-300">song_masters</code> — chỉ người đã mua (<code className="text-white">user_purchases</code> / <code className="text-white">purchasedSongIds</code>) hoặc Admin mới đọc được.</li>
               <li><strong className="text-white">Riêng tư Playlist Cá Nhân:</strong> Nhánh <code className="text-cyan-300">playlists</code> được bảo vệ theo chủ sở hữu (<code className="text-white">userId == auth.uid</code>), tài khoản khác hoặc khách chưa đăng nhập không thể đọc trộm.</li>
               <li><strong className="text-white">Bảo mật số dư & tiền ví:</strong> Chặn triệt để hack tiền. Thành viên không thể tự tăng số dư hoặc tự nâng quyền Admin. Số dư chỉ giảm khi mua nhạc hợp lệ.</li>
             </ul>
@@ -1678,7 +1664,7 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Nhánh công khai chỉ chứa Demo 60s & MP3 128kbps
+    // Nhánh công khai chỉ chứa Demo 60s
     match /songs/{songId} {
       allow read: if true;
       allow create, delete: if isAdmin();
@@ -1689,7 +1675,7 @@ service cloud.firestore {
       );
     }
 
-    // Nhánh bảo mật chứa riêng MP3 320kbps & WAV Lossless
+    // Nhánh bảo mật chứa riêng MP3 128kbps & MP3 320kbps
     match /song_masters/{songId} {
       allow read: if hasPurchasedSong(songId);
       allow write: if isAdmin();
@@ -1779,10 +1765,10 @@ service cloud.firestore {
                       "playCount": {
                         ".write": "newData.isNumber() && (!data.exists() || newData.val() >= data.val())"
                       },
-                      "mp3Url": {
+                      "mp3_128Url": {
                         ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
                       },
-                      "wavUrl": {
+                      "mp3Url": {
                         ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
                       }
                     }
@@ -1893,11 +1879,11 @@ service cloud.firestore {
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-white text-sm">firestore.rules (Cloud Firestore Security Rules)</span>
                         <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-500 text-black">
-                          Tách Link 320/WAV
+                          Tách Link 128/320
                         </span>
                       </div>
                       <p className="text-[11px] text-white/60 mt-0.5">
-                        Bảo vệ song_masters (MP3 320/WAV), riêng tư playlists, số dư ví và lịch sử mua hàng
+                        Bảo vệ song_masters (MP3 128/320kbps), riêng tư playlists, số dư ví và lịch sử mua hàng
                       </p>
                     </div>
                     <button
@@ -1929,11 +1915,11 @@ service cloud.firestore {
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-white text-sm">database.rules.json (Realtime Database Security)</span>
                         <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-red-600 text-white">
-                          Chống Hack &amp; Tách 320/WAV
+                          Chống Hack &amp; Tách 128/320
                         </span>
                       </div>
                       <p className="text-[11px] text-white/60 mt-0.5">
-                        Chỉ công khai Demo &amp; 128kbps; tách song_masters (320/WAV), bảo mật user_purchases, playlists riêng tư và api_keys
+                        Chỉ công khai Demo; tách song_masters (128/320kbps), bảo mật user_purchases, playlists riêng tư và api_keys
                       </p>
                     </div>
                     <button
@@ -1966,7 +1952,7 @@ service cloud.firestore {
             <div className="p-4 bg-white/5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <span className="font-bold text-white text-sm">storage.rules (Firebase Cloud Storage)</span>
-                <p className="text-[11px] text-white/50">Bảo vệ file âm thanh gốc MP3/WAV và giới hạn upload avatar</p>
+                <p className="text-[11px] text-white/50">Bảo vệ file âm thanh gốc MP3 (128/320kbps) và giới hạn upload avatar</p>
               </div>
               <button
                 onClick={() =>
@@ -2831,8 +2817,8 @@ service firebase.storage {
                     onChange={(e) => setAudioFormat(e.target.value as AudioFormat)}
                     className="w-full bg-zinc-900 border border-white/15 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#9b4de0]"
                   >
-                    <option value="MP3">MP3 (320kbps)</option>
-                    <option value="WAV">WAV (Lossless)</option>
+                    <option value="128">MP3 (128kbps Tiêu chuẩn)</option>
+                    <option value="320">MP3 (320kbps Chất lượng cao)</option>
                   </select>
                 </div>
               </div>
@@ -2873,7 +2859,7 @@ service firebase.storage {
                       <span className={`w-3.5 h-3.5 rounded-full border-2 ${pricingMode === 'free' ? 'border-emerald-400 bg-emerald-400' : 'border-white/30'}`} />
                     </div>
                     <p className="text-[10px] text-white/60 mt-1 leading-relaxed">
-                      Mọi người đều nghe trọn vẹn 320kbps/WAV &amp; tải về miễn phí, không giới hạn 60s.
+                      Mọi người đều nghe trọn vẹn 128/320kbps &amp; tải về miễn phí, không giới hạn 60s.
                     </p>
                   </button>
 
@@ -2898,7 +2884,7 @@ service firebase.storage {
                       <span className={`w-3.5 h-3.5 rounded-full border-2 ${pricingMode === 'paid' ? 'border-amber-400 bg-amber-400' : 'border-white/30'}`} />
                     </div>
                     <p className="text-[10px] text-white/60 mt-1 leading-relaxed">
-                      Nghe thử 60s (Demo/128kbps), người dùng cần mua bản quyền để nghe full &amp; tải.
+                      Nghe thử 60s (Demo), người dùng cần mua bản quyền để nghe 128/320kbps &amp; tải.
                     </p>
                   </button>
                 </div>
@@ -2991,11 +2977,11 @@ service firebase.storage {
                 </div>
               </div>
 
-              {/* 4 LINK NHẠC TÁCH BIỆT BẢO MẬT (Demo 60s & 128kbps Công khai | 320kbps & WAV Bảo mật) */}
+              {/* 3 LINK NHẠC TÁCH BIỆT BẢO MẬT (Demo 60s Công khai | 128kbps & 320kbps Bảo mật) */}
               <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-3">
                 <p className="text-xs font-bold text-purple-300 uppercase tracking-wider flex items-center gap-1.5">
                   <Link className="w-3.5 h-3.5" />
-                  Link Tệp Nhạc (Công Khai 128/Demo • Bảo Mật 320/WAV)
+                  Link Tệp Nhạc (Công Khai Demo • Bảo Mật 128/320kbps)
                 </p>
 
                 <div>
@@ -3015,12 +3001,13 @@ service firebase.storage {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-white/70 font-semibold">2. Link nhạc MP3 (128kbps)</label>
-                    <span className="text-[10px] text-emerald-300">Công khai — Lưu trên nhánh songs</span>
+                    <span className="text-[10px] text-emerald-300">Bảo mật tại song_masters — Chỉ người mua / Miễn phí</span>
                   </div>
                   <input
                     type="url"
                     value={mp3128Url}
                     onChange={(e) => setMp3128Url(e.target.value)}
+                    onBlur={() => triggerAutoDuration(mp3128Url)}
                     placeholder="https://example.com/song-128kbps.mp3"
                     className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-[#9b4de0]"
                   />
@@ -3029,7 +3016,7 @@ service firebase.storage {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-white/70 font-semibold">3. Link nhạc MP3 (320kbps)</label>
-                    <span className="text-[10px] text-blue-300">Bảo mật tại song_masters — Chỉ người mua</span>
+                    <span className="text-[10px] text-blue-300">Bảo mật tại song_masters — Chỉ người mua / Miễn phí</span>
                   </div>
                   <input
                     type="url"
@@ -3037,21 +3024,6 @@ service firebase.storage {
                     onChange={(e) => setMp3Url(e.target.value)}
                     onBlur={() => triggerAutoDuration(mp3Url)}
                     placeholder="https://example.com/song-320kbps.mp3"
-                    className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-[#9b4de0]"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-white/70 font-semibold">4. Link nhạc WAV (Lossless)</label>
-                    <span className="text-[10px] text-amber-400">Bảo mật tại song_masters — File 24-bit</span>
-                  </div>
-                  <input
-                    type="url"
-                    value={wavUrl}
-                    onChange={(e) => setWavUrl(e.target.value)}
-                    onBlur={() => triggerAutoDuration(wavUrl)}
-                    placeholder="https://example.com/song.wav"
                     className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-[#9b4de0]"
                   />
                 </div>
@@ -3113,13 +3085,13 @@ service firebase.storage {
                       {parseInt(durationMinutes || '0', 10) * 60 + parseInt(durationSeconds || '0', 10)}s)
                     </span>
                   </div>
-                  {(mp3Url.trim() || wavUrl.trim()) && (
+                  {(mp3Url.trim() || mp3128Url.trim() || demoUrl.trim()) && (
                     <button
                       type="button"
-                      onClick={() => triggerAutoDuration(mp3Url.trim() || wavUrl.trim())}
+                      onClick={() => triggerAutoDuration(mp3Url.trim() || mp3128Url.trim() || demoUrl.trim())}
                       className="px-2.5 py-1 rounded-lg bg-[#9b4de0]/20 hover:bg-[#9b4de0] text-[#c273ed] hover:text-white text-[10px] font-bold transition-colors cursor-pointer"
                     >
-                      {isDetectingDuration ? 'Đang dò...' : 'Dò từ file MP3/WAV'}
+                      {isDetectingDuration ? 'Đang dò...' : 'Dò từ file MP3'}
                     </button>
                   )}
                 </div>

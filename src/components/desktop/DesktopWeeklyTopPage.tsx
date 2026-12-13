@@ -290,11 +290,11 @@ export const DesktopWeeklyTopPage: React.FC = () => {
                     {/* Audio format */}
                     <td className="py-3.5 px-4 text-center">
                       <span className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase font-mono ${
-                        song.audioFormat === 'WAV'
+                        song.audioFormat === '320'
                           ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                           : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
                       }`}>
-                        {song.audioFormat}
+                        {song.audioFormat === '320' ? '320kbps' : '128kbps'}
                       </span>
                     </td>
 

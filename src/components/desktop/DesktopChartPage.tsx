@@ -416,12 +416,12 @@ export const DesktopChartPage: React.FC = () => {
                 <div className="flex items-center justify-center">
                   <span
                     className={`px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wider font-mono ${
-                      song.audioFormat === 'WAV'
+                      song.audioFormat === '320'
                         ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                         : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
                     }`}
                   >
-                    {song.audioFormat}
+                    {song.audioFormat === '320' ? '320kbps' : '128kbps'}
                   </span>
                 </div>
 

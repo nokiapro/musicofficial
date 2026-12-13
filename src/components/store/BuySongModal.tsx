@@ -112,7 +112,7 @@ export const BuySongModal: React.FC = () => {
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <span className="font-black text-sm text-white/70">{activeSong.audioFormat}</span>
+                <span className="font-black text-sm text-white/70">{activeSong.audioFormat === '320' ? '320k' : '128k'}</span>
               )}
             </div>
             <div className="truncate flex-1 min-w-0">
@@ -121,7 +121,7 @@ export const BuySongModal: React.FC = () => {
                 <ArtistNames artists={activeSong.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/60" />
               </div>
               <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#9b4de0]/20 text-[#c273ed] border border-[#9b4de0]/40">
-                Định dạng {activeSong.audioFormat} Full Lossless
+                Định dạng MP3 {activeSong.audioFormat === '320' ? '320kbps' : '128kbps'} Full
               </span>
             </div>
           </div>

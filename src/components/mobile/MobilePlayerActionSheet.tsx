@@ -15,7 +15,7 @@ import {
   Send,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
-import { Song } from '../../types/music';
+import { Song, AudioFormat } from '../../types/music';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 
@@ -89,10 +89,10 @@ export const MobilePlayerActionSheet: React.FC<MobilePlayerActionSheetProps> = (
     showToast(isLiked ? 'Đã bỏ tim bài hát' : 'Đã thả tim bài hát!');
   };
 
-  const handleFormatChange = (newFmt: 'MP3' | 'WAV') => {
+  const handleFormatChange = (newFmt: AudioFormat) => {
     setSongAudioFormat(song.id, newFmt);
     playSong(song, newFmt);
-    showToast(`Đã chuyển sang chất lượng ${newFmt}`);
+    showToast(`Đã chuyển sang chất lượng ${newFmt}kbps`);
   };
 
   const handleBlockSong = () => {
@@ -186,7 +186,7 @@ export const MobilePlayerActionSheet: React.FC<MobilePlayerActionSheetProps> = (
             )}
           </button>
 
-          {/* 2. Chất lượng nhạc MP3 hay WAV */}
+          {/* 2. Chất lượng nhạc 128 hay 320 */}
           <div className="p-3 rounded-2xl bg-[var(--bg-surface-hover)] border border-[var(--border-color)] flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center shrink-0">
@@ -194,7 +194,7 @@ export const MobilePlayerActionSheet: React.FC<MobilePlayerActionSheetProps> = (
               </div>
               <div className="text-left">
                 <p className="text-xs font-bold text-[var(--text-primary)]">Chất lượng âm thanh</p>
-                <p className="text-[10px] text-[var(--text-secondary)]">Chọn phát định dạng MP3 hay WAV</p>
+                <p className="text-[10px] text-[var(--text-secondary)]">Chọn phát định dạng 128kbps hay 320kbps</p>
               </div>
             </div>
             {song.isAlbumTrack ? (
@@ -204,24 +204,24 @@ export const MobilePlayerActionSheet: React.FC<MobilePlayerActionSheetProps> = (
             ) : (
               <div className="flex items-center p-1 rounded-xl bg-black/25 border border-[var(--border-color)] text-xs font-bold">
                 <button
-                  onClick={() => handleFormatChange('MP3')}
+                  onClick={() => handleFormatChange('128')}
                   className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                    currentFormat === 'MP3'
+                    currentFormat === '128'
                       ? 'bg-blue-600 text-white shadow font-black'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  MP3
+                  128k
                 </button>
                 <button
-                  onClick={() => handleFormatChange('WAV')}
+                  onClick={() => handleFormatChange('320')}
                   className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                    currentFormat === 'WAV'
+                    currentFormat === '320'
                       ? 'bg-amber-600 text-white shadow font-black'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  WAV
+                  320k
                 </button>
               </div>
             )}
@@ -267,9 +267,9 @@ export const MobilePlayerActionSheet: React.FC<MobilePlayerActionSheetProps> = (
                 <p className="text-xs font-bold text-[var(--text-primary)]">Tải về máy</p>
                 <p className="text-[10px] text-[var(--text-secondary)]">
                   {isFree
-                    ? 'Miễn phí · Tải file MP3 hoặc WAV'
+                    ? 'Miễn phí · Tải file 128 hoặc 320kbps'
                     : isPurchased
-                    ? 'Tải file MP3 hoặc WAV'
+                    ? 'Tải file MP3 (128/320kbps)'
                     : 'Mua bản quyền để tải về'}
                 </p>
               </div>

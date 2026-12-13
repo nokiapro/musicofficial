@@ -39,13 +39,11 @@ interface SongLinkReport {
     demoUrl: string;
     mp3_128Url: string;
     mp3Url: string;
-    wavUrl: string;
   };
   probes: {
     demoUrl: ProbeResult | null;
     mp3_128Url: ProbeResult | null;
     mp3Url: ProbeResult | null;
-    wavUrl: ProbeResult | null;
   };
   hasAnyWorking: boolean;
   hasAnyBroken: boolean;
@@ -257,7 +255,6 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
     demoUrl: true,
     mp3_128Url: true,
     mp3Url: true,
-    wavUrl: true,
   });
 
   // GitHub restore target fields
@@ -299,11 +296,11 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
         const items = await ghResp.json();
         if (Array.isArray(items)) {
           githubFiles = items
-            .filter((f) => f && typeof f.name === 'string' && /\.(mp3|wav)$/i.test(f.name))
+            .filter((f) => f && typeof f.name === 'string' && /\.mp3$/i.test(f.name))
             .map((f) => ({
               name: f.name,
               cleanKey: normalizeTitleMatchKey(
-                f.name.replace(/\.(mp3|wav)$/i, '').replace(/-XUANKEN$/i, '')
+                f.name.replace(/\.mp3$/i, '').replace(/-XUANKEN$/i, '')
               ),
               url: `https://raw.githubusercontent.com/nokiapro/xuankenofficial/main/musicofficial/${encodeURIComponent(f.name)}`,
             }));
@@ -317,7 +314,7 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
     for (const [key, raw] of songEntries) {
       const id = raw?.id || key;
       const m = mastersMap[id];
-      for (const u of [raw?.demoUrl, raw?.mp3_128Url, m?.mp3Url || raw?.mp3Url, m?.wavUrl || raw?.wavUrl]) {
+      for (const u of [raw?.demoUrl, m?.mp3_128Url || raw?.mp3_128Url, m?.mp3Url || raw?.mp3Url]) {
         if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
       }
     }
@@ -330,7 +327,7 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
     for (const alb of rawAlbumsList as any[]) {
       const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
       for (const t of tracks as any[]) {
-        for (const u of [t?.demoUrl, t?.mp3Url, t?.wavUrl]) {
+        for (const u of [t?.demoUrl, t?.mp3_128Url, t?.mp3Url]) {
           if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
         }
       }
@@ -357,15 +354,13 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
         const m = mastersMap[id];
         const fields = {
           demoUrl: String(raw?.demoUrl || '').trim(),
-          mp3_128Url: String(raw?.mp3_128Url || '').trim(),
+          mp3_128Url: String(m?.mp3_128Url || raw?.mp3_128Url || '').trim(),
           mp3Url: String(m?.mp3Url || raw?.mp3Url || '').trim(),
-          wavUrl: String(m?.wavUrl || raw?.wavUrl || '').trim(),
         };
         const probes = {
           demoUrl: fields.demoUrl ? probeMap.get(fields.demoUrl) || null : null,
           mp3_128Url: fields.mp3_128Url ? probeMap.get(fields.mp3_128Url) || null : null,
           mp3Url: fields.mp3Url ? probeMap.get(fields.mp3Url) || null : null,
-          wavUrl: fields.wavUrl ? probeMap.get(fields.wavUrl) || null : null,
         };
 
         const presentProbes = Object.values(probes).filter(Boolean) as ProbeResult[];
@@ -413,7 +408,7 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
       const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
       for (const t of tracks as any[]) {
         totalAlbumTracks += 1;
-        const u = String(t?.mp3Url || t?.demoUrl || t?.wavUrl || '').trim();
+        const u = String(t?.mp3Url || t?.mp3_128Url || t?.demoUrl || '').trim();
         const p = u ? probeMap.get(u) : null;
         if (!p || !p.ok) brokenAlbumTracks += 1;
       }
@@ -448,7 +443,6 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
       demoUrl?: string;
       mp3_128Url?: string;
       mp3Url?: string;
-      wavUrl?: string;
     }>;
   }) => {
     const [songsSnap, mastersSnap] = await Promise.all([
@@ -466,13 +460,14 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
       demoUrl?: string;
       mp3_128Url?: string;
       mp3Url?: string;
-      wavUrl?: string;
     }> = [];
 
     if (payload.mode === 'replace') {
       const findStr = (payload.findText || '').trim();
       const replaceStr = (payload.replaceText || '').trim();
-      const targetFields = payload.fields || ['demoUrl', 'mp3_128Url', 'mp3Url', 'wavUrl'];
+      const targetFields = (payload.fields || ['demoUrl', 'mp3_128Url', 'mp3Url']).filter((f) =>
+        ['demoUrl', 'mp3_128Url', 'mp3Url'].includes(f)
+      );
 
       for (const [key, raw] of entries) {
         const songId = raw?.id || key;
@@ -483,7 +478,7 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
         let changed = false;
 
         for (const f of targetFields) {
-          if (f === 'demoUrl' || f === 'mp3_128Url') {
+          if (f === 'demoUrl') {
             const cur = String(raw?.[f] || '');
             if (cur.includes(findStr)) {
               songPatch[f] = cur.split(findStr).join(replaceStr);
@@ -494,7 +489,7 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
             if (cur.includes(findStr)) {
               const next = cur.split(findStr).join(replaceStr);
               masterPatch[f] = next;
-              if (!isPaid) songPatch[f] = next;
+              songPatch[f] = isPaid ? '' : next;
               changed = true;
             }
           }
@@ -528,16 +523,15 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
         const masterPatch: Record<string, any> = {};
 
         if (typeof item.demoUrl === 'string') songPatch.demoUrl = normalizeAudioUrl(item.demoUrl);
-        if (typeof item.mp3_128Url === 'string') songPatch.mp3_128Url = normalizeAudioUrl(item.mp3_128Url);
+        if (typeof item.mp3_128Url === 'string') {
+          const clean128 = normalizeAudioUrl(item.mp3_128Url);
+          masterPatch.mp3_128Url = clean128;
+          songPatch.mp3_128Url = isPaid ? '' : clean128;
+        }
         if (typeof item.mp3Url === 'string') {
           const cleanMp3 = normalizeAudioUrl(item.mp3Url);
           masterPatch.mp3Url = cleanMp3;
-          if (!isPaid) songPatch.mp3Url = cleanMp3;
-        }
-        if (typeof item.wavUrl === 'string') {
-          const cleanWav = normalizeAudioUrl(item.wavUrl);
-          masterPatch.wavUrl = cleanWav;
-          if (!isPaid) songPatch.wavUrl = cleanWav;
+          songPatch.mp3Url = isPaid ? '' : cleanMp3;
         }
 
         if (Object.keys(masterPatch).length > 0) {
@@ -632,7 +626,6 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
       demoUrl?: string;
       mp3_128Url?: string;
       mp3Url?: string;
-      wavUrl?: string;
     }>
   ) => {
     for (const patch of patchedSongs) {
@@ -643,7 +636,6 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
           ...(patch.demoUrl !== undefined ? { demoUrl: patch.demoUrl } : {}),
           ...(patch.mp3_128Url !== undefined ? { mp3_128Url: patch.mp3_128Url } : {}),
           ...(patch.mp3Url !== undefined ? { mp3Url: patch.mp3Url } : {}),
-          ...(patch.wavUrl !== undefined ? { wavUrl: patch.wavUrl } : {}),
         });
       }
     }
@@ -659,7 +651,6 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
       demoUrl?: string;
       mp3_128Url?: string;
       mp3Url?: string;
-      wavUrl?: string;
     }>;
   }) => {
     const idToken = await auth.currentUser?.getIdToken();
@@ -980,7 +971,6 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
                         { key: 'demoUrl', label: 'Demo' },
                         { key: 'mp3_128Url', label: '128kbps' },
                         { key: 'mp3Url', label: '320kbps' },
-                        { key: 'wavUrl', label: 'WAV' },
                       ].map((f) => (
                         <label key={f.key} className="inline-flex items-center gap-1.5 cursor-pointer">
                           <input
@@ -1116,7 +1106,6 @@ export const AdminAudioLinksModal: React.FC<AdminAudioLinksModalProps> = ({
                             {renderProbeBadge('Demo', item.fields.demoUrl, item.probes.demoUrl)}
                             {renderProbeBadge('128', item.fields.mp3_128Url, item.probes.mp3_128Url)}
                             {renderProbeBadge('320', item.fields.mp3Url, item.probes.mp3Url)}
-                            {renderProbeBadge('WAV', item.fields.wavUrl, item.probes.wavUrl)}
                           </div>
                           {item.githubBackup && (
                             <p className="text-[10px] text-emerald-300 flex items-center gap-1 truncate">

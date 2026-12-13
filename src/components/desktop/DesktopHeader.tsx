@@ -231,12 +231,12 @@ export const DesktopHeader: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <span
                           className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono ${
-                            song.audioFormat === 'WAV'
+                            song.audioFormat === '320'
                               ? 'bg-amber-500/15 text-amber-300 border border-amber-500/20'
                               : 'bg-sky-500/15 text-sky-300 border border-sky-500/20'
                           }`}
                         >
-                          {song.audioFormat}
+                          {song.audioFormat === '320' ? '320k' : '128k'}
                         </span>
                         <button
                           onClick={(e) => {

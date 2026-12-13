@@ -396,30 +396,30 @@ export const MobileAppLayout: React.FC = () => {
               </button>
             </div>
 
-            {/* MP3 & WAV Audio Format Switcher */}
+            {/* 128kbps & 320kbps Audio Format Switcher */}
             <div className="w-full">
               <div className="grid grid-cols-2 p-1 bg-black/30 rounded-2xl border border-white/10 text-xs shadow-sm w-full">
                 <button
-                  onClick={() => setPreferredAudioFormat('MP3')}
+                  onClick={() => setPreferredAudioFormat('128')}
                   className={`py-2 rounded-xl font-bold transition-all text-center flex items-center justify-center cursor-pointer ${
-                    preferredAudioFormat === 'MP3'
+                    preferredAudioFormat === '128'
                       ? 'bg-blue-600 text-white shadow-md ring-1 ring-blue-400/40'
                       : 'text-white/60 hover:text-white'
                   }`}
-                  title="Phát tất cả các bài hát ở định dạng MP3 (320kbps)"
+                  title="Phát tất cả các bài hát ở định dạng MP3 128kbps"
                 >
-                  <span>MP3</span>
+                  <span>128kbps</span>
                 </button>
                 <button
-                  onClick={() => setPreferredAudioFormat('WAV')}
+                  onClick={() => setPreferredAudioFormat('320')}
                   className={`py-2 rounded-xl font-bold transition-all text-center flex items-center justify-center cursor-pointer ${
-                    preferredAudioFormat === 'WAV'
+                    preferredAudioFormat === '320'
                       ? 'bg-amber-600 text-white shadow-md ring-1 ring-amber-400/40'
                       : 'text-white/60 hover:text-white'
                   }`}
-                  title="Phát tất cả các bài hát ở định dạng WAV chất lượng cao"
+                  title="Phát tất cả các bài hát ở định dạng MP3 320kbps chất lượng cao"
                 >
-                  <span>WAV</span>
+                  <span>320kbps</span>
                 </button>
               </div>
             </div>
@@ -734,7 +734,7 @@ export const MobileAppLayout: React.FC = () => {
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-bold text-white truncate">{song.title}</span>
                         <span className="text-[9px] px-1.5 py-0.2 rounded font-mono font-bold bg-white/10 text-white/80 shrink-0">
-                          {song.audioFormat}
+                          {song.audioFormat === '320' ? '320k' : '128k'}
                         </span>
                       </div>
                       <div className="text-[10px] text-white/55 truncate mt-0.5">
@@ -1200,7 +1200,7 @@ export const MobileAppLayout: React.FC = () => {
               </div>
             )}
 
-            {/* Subtab 3: Đã mua (Download MP3/WAV) */}
+            {/* Subtab 3: Đã mua (Download 128/320kbps) */}
             {librarySubTab === 'purchased' && !currentUser && (
               <div className="glass-panel py-12 px-4 flex flex-col items-center justify-center text-center select-none rounded-2xl">
                 <FolderHeart className="w-8 h-8 text-emerald-400 mb-2" />
@@ -1276,7 +1276,7 @@ export const MobileAppLayout: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
                         <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                          {song.audioFormat} Full
+                          {song.audioFormat === '320' ? '320k' : '128k'} Full
                         </span>
                         <button
                           onClick={() => downloadSong(song, song.audioFormat)}

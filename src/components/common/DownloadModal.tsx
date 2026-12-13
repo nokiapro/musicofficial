@@ -3,6 +3,7 @@ import { X, Download, Music2, Sparkles, CheckCircle2, AlertCircle } from 'lucide
 import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from './ArtistNames';
 import { useAnimatedData } from '../../hooks/useAnimatedPresence';
+import { AudioFormat } from '../../types/music';
 
 export const DownloadModal: React.FC = () => {
   const {
@@ -14,7 +15,7 @@ export const DownloadModal: React.FC = () => {
     exclusiveAlbums,
   } = useMusic();
 
-  const [downloadingFormat, setDownloadingFormat] = useState<'MP3' | 'WAV' | null>(null);
+  const [downloadingFormat, setDownloadingFormat] = useState<AudioFormat | null>(null);
   const [downloadMsg, setDownloadMsg] = useState<{ isError: boolean; text: string } | null>(null);
 
   const { activeData: activeSong, shouldRender, isClosing } = useAnimatedData(
@@ -30,13 +31,13 @@ export const DownloadModal: React.FC = () => {
     (activeSong.album && activeSong.album.toLowerCase().includes('album'))
   );
 
-  const handleDownload = async (format: 'MP3' | 'WAV') => {
+  const handleDownload = async (format: AudioFormat) => {
     setDownloadingFormat(format);
     setDownloadMsg(null);
     try {
       const res = await downloadSong(activeSong, format);
       if (res.success) {
-        setDownloadMsg({ isError: false, text: `Đang tải bài hát ${isAlbumSong ? '128kbps' : format} về thiết bị!` });
+        setDownloadMsg({ isError: false, text: `Đang tải bài hát ${isAlbumSong ? '128kbps' : `${format}kbps`} về thiết bị!` });
       } else {
         setDownloadMsg({ isError: true, text: `⚠️ ${res.message || 'Lỗi khi tải file nhạc'}` });
       }
@@ -117,7 +118,7 @@ export const DownloadModal: React.FC = () => {
               {isAlbumSong
                 ? 'Album Nhạc Hay (128kbps)'
                 : (activeSong.price ?? 0) <= 0
-                ? 'Miễn phí bản quyền (Full Lossless)'
+                ? 'Miễn phí bản quyền (Full 320kbps)'
                 : 'Đã mua bản quyền'}
             </span>
           </div>
@@ -126,9 +127,9 @@ export const DownloadModal: React.FC = () => {
         {/* Download Options */}
         <div className="space-y-3">
           {isAlbumSong ? (
-            /* Requirement 8: Album songs only have 128kbps option, no 320kbps or WAV */
+            /* Album songs only have 128kbps option */
             <button
-              onClick={() => handleDownload('MP3')}
+              onClick={() => handleDownload('128')}
               disabled={downloadingFormat !== null}
               className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-purple-600/30 to-purple-500/10 hover:from-purple-600/50 hover:to-purple-500/20 border border-purple-500/40 text-left transition-all group active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
@@ -145,53 +146,53 @@ export const DownloadModal: React.FC = () => {
               </div>
               <div className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#9b4de0] hover:bg-[#8539c9] text-white font-bold text-xs shadow-md shrink-0 whitespace-nowrap">
                 <Download className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline whitespace-nowrap">{downloadingFormat === 'MP3' ? 'Đang tải...' : 'Tải 128kbps'}</span>
+                <span className="hidden sm:inline whitespace-nowrap">{downloadingFormat === '128' ? 'Đang tải...' : 'Tải 128kbps'}</span>
               </div>
             </button>
           ) : (
             <>
               <button
-                onClick={() => handleDownload('MP3')}
+                onClick={() => handleDownload('128')}
                 disabled={downloadingFormat !== null}
                 className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-blue-600/30 to-blue-500/10 hover:from-blue-600/50 hover:to-blue-500/20 border border-blue-500/40 text-left transition-all group active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1 pr-2">
                   <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-300 flex items-center justify-center font-black text-xs shrink-0">
-                    MP3
+                    128k
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-white group-hover:text-blue-300 transition-colors truncate">
-                      Tải Bản MP3 (320kbps)
+                      Tải Bản MP3 (128kbps)
                     </p>
                     <p className="text-[11px] text-white/50 truncate">Dung lượng nhẹ, tương thích mọi thiết bị di động</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md shrink-0 whitespace-nowrap">
                   <Download className="w-4 h-4 shrink-0" />
-                  <span className="hidden sm:inline whitespace-nowrap">{downloadingFormat === 'MP3' ? 'Đang tải...' : 'Tải MP3'}</span>
+                  <span className="hidden sm:inline whitespace-nowrap">{downloadingFormat === '128' ? 'Đang tải...' : 'Tải 128kbps'}</span>
                 </div>
               </button>
 
               <button
-                onClick={() => handleDownload('WAV')}
+                onClick={() => handleDownload('320')}
                 disabled={downloadingFormat !== null}
                 className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-amber-600/30 to-amber-500/10 hover:from-amber-600/50 hover:to-amber-500/20 border border-amber-500/40 text-left transition-all group active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1 pr-2">
                   <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center font-black text-xs shrink-0">
-                    WAV
+                    320k
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors flex items-center gap-1.5 truncate">
-                      <span>Tải Bản WAV</span>
+                      <span>Tải Bản MP3 (320kbps)</span>
                       <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
                     </p>
-                    <p className="text-[11px] text-white/50 truncate">Chất lượng âm thanh chuẩn phòng thu, chi tiết sắc nét</p>
+                    <p className="text-[11px] text-white/50 truncate">Chất lượng cao sắc nét, âm thanh chi tiết</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-md shrink-0 whitespace-nowrap">
                   <Download className="w-4 h-4 shrink-0" />
-                  <span className="hidden sm:inline whitespace-nowrap">{downloadingFormat === 'WAV' ? 'Đang tải...' : 'Tải WAV'}</span>
+                  <span className="hidden sm:inline whitespace-nowrap">{downloadingFormat === '320' ? 'Đang tải...' : 'Tải 320kbps'}</span>
                 </div>
               </button>
             </>
