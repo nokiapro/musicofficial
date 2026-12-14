@@ -703,6 +703,8 @@ type PublicArtistRecord = {
   avatarUrl: string;
   isVerified: boolean;
   songCount: number;
+  totalPlays?: number;
+  totalLikes?: number;
   [key: string]: any;
 };
 
@@ -784,6 +786,120 @@ function buildArtistLookup(artists: PublicArtistRecord[]): Map<string, PublicArt
   return map;
 }
 
+function formatPublicArtistProfile(
+  artist: PublicArtistRecord,
+  isFollowing = false,
+  overrides?: {
+    totalSongs?: number;
+    totalCatalogSongs?: number;
+    totalAlbumTracks?: number;
+    totalPlays?: number;
+    totalLikes?: number;
+  }
+) {
+  const stageName = String(artist.name || '').trim();
+  const totalSongs =
+    typeof overrides?.totalSongs === 'number'
+      ? overrides.totalSongs
+      : Number(artist.totalSongs ?? artist.songCount ?? 0);
+  const totalPlays =
+    typeof overrides?.totalPlays === 'number'
+      ? overrides.totalPlays
+      : Number(artist.totalPlays ?? 0);
+  const totalLikes =
+    typeof overrides?.totalLikes === 'number'
+      ? overrides.totalLikes
+      : Number(artist.totalLikes ?? 0);
+  const isVerified = Boolean(artist.isVerified);
+  const realName = artist.realName ? String(artist.realName).trim() : null;
+  const birthDate = artist.birthDate ? String(artist.birthDate).trim() : null;
+  const hometown = artist.hometown ? String(artist.hometown).trim() : null;
+  const debutYear = artist.debutYear ? String(artist.debutYear).trim() : null;
+  const genres = Array.isArray(artist.genres)
+    ? artist.genres.filter(Boolean)
+    : artist.genres
+    ? [String(artist.genres)]
+    : ['V-Pop'];
+  const bio =
+    (typeof artist.bio === 'string' && artist.bio.trim()) ||
+    `${stageName} là ca sĩ có các tác phẩm âm nhạc trên hệ thống XuanKen Music.`;
+  const achievements = Array.isArray(artist.achievements)
+    ? artist.achievements.filter((a: any) => typeof a === 'string' && a.trim())
+    : [];
+  const rawSocial =
+    artist.socialLinks && typeof artist.socialLinks === 'object' ? artist.socialLinks : null;
+  const socialLinks = rawSocial
+    ? {
+        facebook: rawSocial.facebook || null,
+        youtube: rawSocial.youtube || null,
+        tiktok: rawSocial.tiktok || null,
+        instagram: rawSocial.instagram || null,
+      }
+    : null;
+  const songCountText = `${totalSongs} bài`;
+
+  return {
+    ...artist,
+    id: artist.id,
+    name: stageName,
+    displayName: stageName,
+    stageName,
+    realName,
+    birthDate,
+    hometown,
+    debutYear,
+    avatarUrl: artist.avatarUrl || OFFICIAL_LOGO_URL,
+    bannerUrl: artist.bannerUrl || null,
+    isVerified,
+    isFollowing: Boolean(isFollowing),
+    genres,
+    bio,
+    achievements,
+    socialLinks,
+    songCount: totalSongs,
+    totalSongs,
+    songCountLabel: 'Số bài hát',
+    songCountText,
+    ...(typeof overrides?.totalCatalogSongs === 'number'
+      ? { totalCatalogSongs: overrides.totalCatalogSongs }
+      : {}),
+    ...(typeof overrides?.totalAlbumTracks === 'number'
+      ? { totalAlbumTracks: overrides.totalAlbumTracks }
+      : {}),
+    totalPlays,
+    totalLikes,
+    details: {
+      title: 'Thông Tin Chi Tiết',
+      stageName,
+      isVerified,
+      realName,
+      birthDate,
+      hometown,
+      debutYear,
+      songCount: totalSongs,
+      totalSongs,
+      songCountLabel: 'Số bài hát',
+      songCountText,
+      genres,
+      socialLinks,
+      items: [
+        { key: 'stageName', label: 'Nghệ danh', value: stageName, isVerified },
+        ...(realName ? [{ key: 'realName', label: 'Tên khai sinh', value: realName }] : []),
+        ...(birthDate ? [{ key: 'birthDate', label: 'Ngày sinh', value: birthDate }] : []),
+        ...(hometown ? [{ key: 'hometown', label: 'Quê quán', value: hometown }] : []),
+        ...(debutYear ? [{ key: 'debutYear', label: 'Khởi nghiệp', value: debutYear }] : []),
+        { key: 'songCount', label: 'Số bài hát', value: songCountText, count: totalSongs },
+      ],
+    },
+    biography: {
+      title: 'Tiểu Sử & Sự Nghiệp',
+      bio,
+      achievementsTitle: 'Thành Tích & Dấu Ấn Tiêu Biểu',
+      achievements,
+    },
+  };
+}
+
 function resolveArtistsMeta(
   artistsStr: string | undefined | null,
   artistMap: Map<string, PublicArtistRecord>
@@ -792,11 +908,20 @@ function resolveArtistsMeta(
   const artistDetails = names.map((name) => {
     const key = normalizeArtistKey(name);
     const rec = artistMap.get(key);
+    const totalSongs = Number(rec?.totalSongs ?? rec?.songCount ?? 0);
     return {
       id: rec?.id || makeAutoArtistId(name),
       name: rec?.name || name,
+      stageName: rec?.name || name,
       isVerified: Boolean(rec?.isVerified),
       avatarUrl: rec?.avatarUrl || OFFICIAL_LOGO_URL,
+      realName: rec?.realName || null,
+      birthDate: rec?.birthDate || null,
+      hometown: rec?.hometown || null,
+      debutYear: rec?.debutYear || null,
+      songCount: totalSongs,
+      totalSongs,
+      songCountText: `${totalSongs} bài`,
     };
   });
   const verifiedArtists = artistDetails
@@ -1176,6 +1301,7 @@ async function getAllPublicArtists(): Promise<PublicArtistRecord[]> {
   ]);
 
   const artistMap = new Map<string, PublicArtistRecord>();
+  const seenSongIdsByArtist = new Map<string, Set<string>>();
 
   if (rawBios && !(typeof rawBios === 'object' && !Array.isArray(rawBios) && (rawBios as any)._empty === true)) {
     const bioList = Array.isArray(rawBios)
@@ -1198,18 +1324,40 @@ async function getAllPublicArtists(): Promise<PublicArtistRecord[]> {
         isVerified: Boolean(item.isVerified),
         genres: Array.isArray(item.genres) ? item.genres : item.genres ? [String(item.genres)] : ['V-Pop'],
         songCount: 0,
+        totalPlays: 0,
+        totalLikes: 0,
       });
     }
   }
 
-  const recordCatalogArtist = (artistsStr?: string | null, coverImage?: string | null, genre?: string | null) => {
+  const recordCatalogArtist = (
+    songId: string,
+    artistsStr?: string | null,
+    coverImage?: string | null,
+    genre?: string | null,
+    playCount = 0,
+    likesCount = 0
+  ) => {
     const cover = normalizeLegacyLogoUrl(coverImage) || '';
     for (const rawName of parseArtistNames(artistsStr)) {
       const key = normalizeArtistKey(rawName);
       if (!key) continue;
+
+      let seenSet = seenSongIdsByArtist.get(key);
+      if (!seenSet) {
+        seenSet = new Set<string>();
+        seenSongIdsByArtist.set(key, seenSet);
+      }
+      const isNewSongForArtist = songId ? !seenSet.has(songId) : true;
+      if (songId) seenSet.add(songId);
+
       const existing = artistMap.get(key);
       if (existing) {
-        existing.songCount = (existing.songCount || 0) + 1;
+        if (isNewSongForArtist) {
+          existing.songCount = (existing.songCount || 0) + 1;
+          existing.totalPlays = (existing.totalPlays || 0) + (Number(playCount) || 0);
+          existing.totalLikes = (existing.totalLikes || 0) + (Number(likesCount) || 0);
+        }
         if ((!existing.avatarUrl || existing.avatarUrl === OFFICIAL_LOGO_URL) && cover) {
           existing.avatarUrl = cover;
         }
@@ -1222,36 +1370,54 @@ async function getAllPublicArtists(): Promise<PublicArtistRecord[]> {
           isVerified: false,
           bio: `${rawName} là ca sĩ có các tác phẩm âm nhạc trên hệ thống XuanKen Music.`,
           songCount: 1,
+          totalPlays: Number(playCount) || 0,
+          totalLikes: Number(likesCount) || 0,
         });
       }
     }
   };
 
   if (rawSongs) {
-    const songList: RawSong[] = Array.isArray(rawSongs)
-      ? rawSongs.filter(Boolean)
-      : Object.values(rawSongs).filter(Boolean);
-    for (const s of songList) {
+    const songEntries: Array<[string, RawSong]> = Array.isArray(rawSongs)
+      ? rawSongs.map((s, idx): [string, RawSong] => [s?.id || `song-${idx + 1}`, s]).filter(([, s]) => Boolean(s))
+      : Object.entries(rawSongs).filter(([, s]) => Boolean(s));
+    for (const [key, s] of songEntries) {
       if (!s || (!s.title && !s.demoUrl && !s.mp3_128Url && !s.mp3Url && !s.wavUrl)) continue;
-      recordCatalogArtist(s.artists, s.coverImage, s.genre);
+      recordCatalogArtist(
+        s.id || key,
+        s.artists,
+        s.coverImage,
+        s.genre,
+        typeof s.playCount === 'number' ? s.playCount : 0,
+        typeof s.likesCount === 'number' ? s.likesCount : 0
+      );
     }
   }
 
   if (rawAlbums) {
-    const albumList: any[] = Array.isArray(rawAlbums)
-      ? rawAlbums.filter(Boolean)
-      : Object.values(rawAlbums).filter(Boolean);
-    for (const alb of albumList) {
+    const albumEntries: Array<[string, any]> = Array.isArray(rawAlbums)
+      ? rawAlbums.map((a, idx): [string, any] => [a?.id || `alb-${idx + 1}`, a]).filter(([, a]) => Boolean(a))
+      : Object.entries(rawAlbums).filter(([, a]) => Boolean(a));
+    for (const [albKey, alb] of albumEntries) {
       if (!alb || typeof alb !== 'object') continue;
+      const albumId = alb.id || albKey;
       const albCover = normalizeLegacyLogoUrl(alb.coverImage);
       const tracks: RawSong[] = Array.isArray(alb.songs)
         ? alb.songs.filter(Boolean)
         : alb.songs && typeof alb.songs === 'object'
         ? (Object.values(alb.songs).filter(Boolean) as RawSong[])
         : [];
-      for (const track of tracks) {
-        recordCatalogArtist(track?.artists || alb.artist, track?.coverImage || albCover, alb.genre);
-      }
+      tracks.forEach((track, idx) => {
+        const trackId = track?.id || `${albumId}-track-${idx + 1}`;
+        recordCatalogArtist(
+          trackId,
+          track?.artists || alb.artist,
+          track?.coverImage || albCover,
+          alb.genre,
+          typeof track?.playCount === 'number' ? track.playCount : 0,
+          typeof track?.likesCount === 'number' ? track.likesCount : 0
+        );
+      });
     }
   }
 
@@ -1921,13 +2087,20 @@ async function startServer() {
         }
       }
 
-      const rawAlbumsList = albumsRes.ok && albumsRes.data
+      const rawAlbumsEntries: Array<[string, any]> = albumsRes.ok && albumsRes.data
         ? Array.isArray(albumsRes.data)
-          ? albumsRes.data.filter(Boolean)
-          : Object.values(albumsRes.data).filter(Boolean)
+          ? albumsRes.data
+              .map((a, idx): [string, any] => [String(idx), a])
+              .filter(([, a]) => Boolean(a))
+          : Object.entries(albumsRes.data).filter(([, a]) => Boolean(a))
         : [];
-      for (const alb of rawAlbumsList) {
-        const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
+
+      for (const [, alb] of rawAlbumsEntries) {
+        const tracks = Array.isArray(alb?.songs)
+          ? alb.songs.filter(Boolean)
+          : alb?.songs && typeof alb.songs === 'object'
+          ? Object.values(alb.songs).filter(Boolean)
+          : [];
         for (const t of tracks) {
           for (const u of [t?.demoUrl, t?.mp3_128Url, t?.mp3Url, t?.wavUrl]) {
             if (typeof u === 'string' && u.trim()) uniqueUrls.add(u.trim());
@@ -2004,17 +2177,105 @@ async function startServer() {
         })
         .sort((a, b) => a.stt - b.stt);
 
-      let totalAlbumTracks = 0;
+      let healthyAlbumTracks = 0;
       let brokenAlbumTracks = 0;
-      for (const alb of rawAlbumsList) {
-        const tracks = Array.isArray(alb?.songs) ? alb.songs : Object.values(alb?.songs || {});
-        for (const t of tracks) {
-          totalAlbumTracks += 1;
-          const u = String(t?.mp3Url || t?.mp3_128Url || t?.demoUrl || t?.wavUrl || '').trim();
-          const p = u ? probeMap.get(u) : null;
-          if (!p || !p.ok) brokenAlbumTracks += 1;
-        }
+      let emptyAlbumTracks = 0;
+      const albumTrackReports: any[] = [];
+
+      for (const [albKey, alb] of rawAlbumsEntries) {
+        const albumId = String(alb?.id || albKey);
+        const albumTitle = String(alb?.title || 'Album Nhạc Hay');
+        const trackEntries: Array<[string, any]> = Array.isArray(alb?.songs)
+          ? alb.songs.map((t: any, idx: number): [string, any] => [String(idx), t]).filter(([, t]: [string, any]) => Boolean(t))
+          : alb?.songs && typeof alb.songs === 'object'
+          ? Object.entries(alb.songs).filter(([, t]: [string, any]) => Boolean(t))
+          : [];
+
+        trackEntries.forEach(([tKey, t], idx) => {
+          const trackId = String(t?.id || `${albumId}-track-${tKey || idx + 1}`);
+          const fields = {
+            demoUrl: String(t?.demoUrl || '').trim(),
+            mp3_128Url: String(t?.mp3_128Url || '').trim(),
+            mp3Url: String(t?.mp3Url || t?.wavUrl || '').trim(),
+          };
+          const probes = {
+            demoUrl: fields.demoUrl ? probeMap.get(fields.demoUrl) || null : null,
+            mp3_128Url: fields.mp3_128Url ? probeMap.get(fields.mp3_128Url) || null : null,
+            mp3Url: fields.mp3Url ? probeMap.get(fields.mp3Url) || null : null,
+          };
+
+          const presentProbes = Object.values(probes).filter(Boolean) as LinkProbeOutcome[];
+          const hasAnyWorking = presentProbes.some((p) => p.ok);
+          const hasAnyBroken = presentProbes.some((p) => !p.ok);
+          const isEmpty = presentProbes.length === 0;
+
+          if (isEmpty) emptyAlbumTracks += 1;
+          else if (hasAnyWorking && !hasAnyBroken) healthyAlbumTracks += 1;
+          else brokenAlbumTracks += 1;
+
+          for (const p of presentProbes) {
+            if (!p.ok) {
+              const tag = `${p.host || 'unknown'} (${p.reason})`;
+              hostErrorCounts[tag] = (hostErrorCounts[tag] || 0) + 1;
+            }
+          }
+
+          const titleFull = normalizeTitleMatchKey(t?.title || '');
+          const titleNoParen = normalizeTitleMatchKey(String(t?.title || '').replace(/\(.*?\)/g, ''));
+          const ghMatch =
+            githubFiles.find((f) => f.cleanKey === titleFull) ||
+            githubFiles.find((f) => titleNoParen.length >= 4 && f.cleanKey === titleNoParen) ||
+            null;
+
+          albumTrackReports.push({
+            id: trackId,
+            albumId,
+            albumTitle,
+            stt: typeof t?.stt === 'number' ? t.stt : idx + 1,
+            title: t?.title || 'Track Album',
+            artists: t?.artists || alb?.artist || 'XuanKen',
+            fields,
+            probes,
+            hasAnyWorking,
+            hasAnyBroken,
+            isEmpty,
+            githubBackup: ghMatch ? { fileName: ghMatch.name, url: ghMatch.url } : null,
+          });
+        });
       }
+
+      const computeTierStats = (
+        items: Array<{
+          fields: { demoUrl: string; mp3_128Url: string; mp3Url: string };
+          probes: {
+            demoUrl: LinkProbeOutcome | null;
+            mp3_128Url: LinkProbeOutcome | null;
+            mp3Url: LinkProbeOutcome | null;
+          };
+        }>
+      ) => {
+        const countField = (field: 'demoUrl' | 'mp3_128Url' | 'mp3Url') => {
+          let ok = 0;
+          let broken = 0;
+          let empty = 0;
+          for (const item of items) {
+            const u = item.fields[field];
+            const p = item.probes[field];
+            if (!u) empty += 1;
+            else if (p?.ok) ok += 1;
+            else broken += 1;
+          }
+          return { total: items.length, ok, broken, empty };
+        };
+        return {
+          demo: countField('demoUrl'),
+          mp3_128: countField('mp3_128Url'),
+          mp3_320: countField('mp3Url'),
+        };
+      };
+
+      const songsTierStats = computeTierStats(songReports);
+      const albumsTierStats = computeTierStats(albumTrackReports);
 
       res.json({
         success: true,
@@ -2024,13 +2285,29 @@ async function startServer() {
           healthySongs,
           brokenSongs,
           emptySongs,
-          totalAlbumTracks,
-          brokenAlbumTracks,
+          totalAlbums: rawAlbumsEntries.length,
+          totalAlbumTracks: albumTrackReports.length,
+          healthyAlbumTracks,
+          brokenAlbumTracks: brokenAlbumTracks + emptyAlbumTracks,
+          emptyAlbumTracks,
           githubFilesCount: githubFiles.length,
           githubMatchedCount: songReports.filter((s) => Boolean(s.githubBackup)).length,
+          githubAlbumMatchedCount: albumTrackReports.filter((s) => Boolean(s.githubBackup)).length,
           hostErrors: hostErrorCounts,
+          linkStats: {
+            songs: songsTierStats,
+            albums: {
+              totalAlbums: rawAlbumsEntries.length,
+              totalTracks: albumTrackReports.length,
+              healthyTracks: healthyAlbumTracks,
+              brokenTracks: brokenAlbumTracks,
+              emptyTracks: emptyAlbumTracks,
+              ...albumsTierStats,
+            },
+          },
         },
         songs: songReports,
+        albumTracks: albumTrackReports,
       });
     } catch (err: any) {
       res.status(500).json({
@@ -2045,9 +2322,10 @@ async function startServer() {
       const authHeader = req.headers['authorization'] as string;
       const idToken = authHeader.slice(7).trim();
 
-      const [songsRes, mastersRes] = await Promise.all([
+      const [songsRes, mastersRes, albumsRes] = await Promise.all([
         fetchRtdbJson<Record<string, RawSong> | RawSong[]>('songs', idToken),
         fetchRtdbJson<Record<string, SongMasterRecord>>('song_masters', idToken),
+        fetchRtdbJson<Record<string, any> | any[]>('exclusive_albums', idToken),
       ]);
 
       if (!songsRes.ok || !songsRes.data) {
@@ -2061,6 +2339,11 @@ async function startServer() {
         ? rawSongsMap.map((s, idx): [string, RawSong] => [s?.id || `song-${idx + 1}`, s]).filter(([, s]) => Boolean(s))
         : Object.entries(rawSongsMap).filter(([, s]) => Boolean(s));
 
+      const rawAlbumsMap = albumsRes.ok && albumsRes.data ? albumsRes.data : {};
+      const albumEntries: Array<[string, any]> = Array.isArray(rawAlbumsMap)
+        ? rawAlbumsMap.map((a, idx): [string, any] => [String(idx), a]).filter(([, a]) => Boolean(a))
+        : Object.entries(rawAlbumsMap).filter(([, a]) => Boolean(a));
+
       const mode = req.body?.mode === 'updates' ? 'updates' : 'replace';
       const updatedSongIds: string[] = [];
       const patchedSongs: Array<{
@@ -2069,10 +2352,19 @@ async function startServer() {
         mp3_128Url?: string;
         mp3Url?: string;
       }> = [];
+      const patchedAlbumTracks: Array<{
+        albumId: string;
+        trackId: string;
+        demoUrl?: string;
+        mp3_128Url?: string;
+        mp3Url?: string;
+      }> = [];
 
       if (mode === 'replace') {
         const findText = typeof req.body?.findText === 'string' ? req.body.findText.trim() : '';
         const replaceText = typeof req.body?.replaceText === 'string' ? req.body.replaceText.trim() : '';
+        const includeSongs = req.body?.includeSongs !== false;
+        const includeAlbums = req.body?.includeAlbums !== false;
         const allowedFields = new Set(['demoUrl', 'mp3_128Url', 'mp3Url']);
         const targetFields: string[] = Array.isArray(req.body?.fields)
           ? req.body.fields.filter((f: any) => allowedFields.has(String(f)))
@@ -2083,61 +2375,104 @@ async function startServer() {
           return;
         }
 
-        for (const [key, raw] of entries) {
-          const songId = raw?.id || key;
-          const isPaid = (Number(raw?.price) || 0) > 0;
-          const master = mastersMap[songId] || {};
-          const songPatch: Record<string, any> = {};
-          const masterPatch: Record<string, any> = {};
-          let changed = false;
+        if (includeSongs) {
+          for (const [key, raw] of entries) {
+            const songId = raw?.id || key;
+            const isPaid = (Number(raw?.price) || 0) > 0;
+            const master = mastersMap[songId] || {};
+            const songPatch: Record<string, any> = {};
+            const masterPatch: Record<string, any> = {};
+            let changed = false;
 
-          for (const f of targetFields) {
-            if (f === 'demoUrl') {
-              const cur = String((raw as any)?.[f] || '');
-              if (cur.includes(findText)) {
-                const next = cur.split(findText).join(replaceText);
-                songPatch[f] = next;
-                changed = true;
-              }
-            } else {
-              const cur = String((master as any)?.[f] || (raw as any)?.[f] || '');
-              if (cur.includes(findText)) {
-                const next = cur.split(findText).join(replaceText);
-                masterPatch[f] = next;
-                if (!isPaid) {
+            for (const f of targetFields) {
+              if (f === 'demoUrl') {
+                const cur = String((raw as any)?.[f] || '');
+                if (cur.includes(findText)) {
+                  const next = cur.split(findText).join(replaceText);
                   songPatch[f] = next;
-                } else {
-                  songPatch[f] = '';
+                  changed = true;
                 }
-                changed = true;
+              } else {
+                const cur = String((master as any)?.[f] || (raw as any)?.[f] || '');
+                if (cur.includes(findText)) {
+                  const next = cur.split(findText).join(replaceText);
+                  masterPatch[f] = next;
+                  songPatch[f] = isPaid ? '' : next;
+                  changed = true;
+                }
               }
+            }
+
+            if (changed) {
+              if (Object.keys(masterPatch).length > 0) {
+                await writeRtdbJson(
+                  `song_masters/${songId}`,
+                  {
+                    id: songId,
+                    price: Math.max(0, Number(raw?.price) || 0),
+                    ...masterPatch,
+                    updatedAt: new Date().toISOString(),
+                  },
+                  idToken,
+                  'PATCH'
+                );
+              }
+              if (Object.keys(songPatch).length > 0) {
+                await writeRtdbJson(`songs/${key}`, songPatch, idToken, 'PATCH');
+              }
+              updatedSongIds.push(songId);
+              patchedSongs.push({ id: songId, ...songPatch, ...masterPatch });
             }
           }
+        }
 
-          if (changed) {
-            if (Object.keys(masterPatch).length > 0) {
-              await writeRtdbJson(
-                `song_masters/${songId}`,
-                {
-                  id: songId,
-                  price: Math.max(0, Number(raw?.price) || 0),
-                  ...masterPatch,
-                  updatedAt: new Date().toISOString(),
-                },
-                idToken,
-                'PATCH'
-              );
+        if (includeAlbums) {
+          for (const [albKey, alb] of albumEntries) {
+            const albumId = String(alb?.id || albKey);
+            const isSongsArray = Array.isArray(alb?.songs);
+            const tracksList = isSongsArray
+              ? [...alb.songs]
+              : alb?.songs && typeof alb.songs === 'object'
+              ? { ...alb.songs }
+              : null;
+            if (!tracksList) continue;
+
+            let albumChanged = false;
+            const iterKeys = isSongsArray
+              ? tracksList.map((_: any, i: number) => i)
+              : Object.keys(tracksList);
+
+            for (const tKey of iterKeys) {
+              const track = tracksList[tKey];
+              if (!track || typeof track !== 'object') continue;
+              const trackId = String(track.id || `${albumId}-track-${tKey}`);
+              const trackPatch: Record<string, any> = {};
+              let trackChanged = false;
+
+              for (const f of targetFields) {
+                const cur = String(track[f] || '');
+                if (cur.includes(findText)) {
+                  trackPatch[f] = cur.split(findText).join(replaceText);
+                  trackChanged = true;
+                }
+              }
+
+              if (trackChanged) {
+                tracksList[tKey] = { ...track, ...trackPatch };
+                albumChanged = true;
+                patchedAlbumTracks.push({ albumId, trackId, ...trackPatch });
+              }
             }
-            if (Object.keys(songPatch).length > 0) {
-              await writeRtdbJson(`songs/${key}`, songPatch, idToken, 'PATCH');
+
+            if (albumChanged) {
+              await writeRtdbJson(`exclusive_albums/${albKey}/songs`, tracksList, idToken, 'PUT');
             }
-            updatedSongIds.push(songId);
-            patchedSongs.push({ id: songId, ...songPatch, ...masterPatch });
           }
         }
       } else {
         const updates: any[] = Array.isArray(req.body?.updates) ? req.body.updates : [];
-        if (updates.length === 0) {
+        const albumUpdates: any[] = Array.isArray(req.body?.albumUpdates) ? req.body.albumUpdates : [];
+        if (updates.length === 0 && albumUpdates.length === 0) {
           res.status(400).json({ success: false, error: 'Danh sách cập nhật trống.' });
           return;
         }
@@ -2188,14 +2523,74 @@ async function startServer() {
             patchedSongs.push({ id: songId, ...songPatch, ...masterPatch });
           }
         }
+
+        if (albumUpdates.length > 0) {
+          const albumUpdatesByAlbum = new Map<string, any[]>();
+          for (const au of albumUpdates) {
+            const aId = String(au?.albumId || '').trim();
+            if (!aId) continue;
+            const arr = albumUpdatesByAlbum.get(aId) || [];
+            arr.push(au);
+            albumUpdatesByAlbum.set(aId, arr);
+          }
+
+          for (const [albKey, alb] of albumEntries) {
+            const albumId = String(alb?.id || albKey);
+            const targetUpdates = albumUpdatesByAlbum.get(albumId);
+            if (!targetUpdates || targetUpdates.length === 0) continue;
+
+            const isSongsArray = Array.isArray(alb?.songs);
+            const tracksList = isSongsArray
+              ? [...alb.songs]
+              : alb?.songs && typeof alb.songs === 'object'
+              ? { ...alb.songs }
+              : null;
+            if (!tracksList) continue;
+
+            let albumChanged = false;
+            const iterKeys = isSongsArray
+              ? tracksList.map((_: any, i: number) => i)
+              : Object.keys(tracksList);
+
+            for (const au of targetUpdates) {
+              const targetTrackId = String(au?.trackId || '').trim();
+              if (!targetTrackId) continue;
+
+              for (const tKey of iterKeys) {
+                const track = tracksList[tKey];
+                if (!track || typeof track !== 'object') continue;
+                const trackId = String(track.id || `${albumId}-track-${tKey}`);
+                if (trackId !== targetTrackId) continue;
+
+                const trackPatch: Record<string, any> = {};
+                if (typeof au.demoUrl === 'string') trackPatch.demoUrl = normalizeAudioUrl(au.demoUrl);
+                if (typeof au.mp3_128Url === 'string') trackPatch.mp3_128Url = normalizeAudioUrl(au.mp3_128Url);
+                if (typeof au.mp3Url === 'string') trackPatch.mp3Url = normalizeAudioUrl(au.mp3Url);
+
+                if (Object.keys(trackPatch).length > 0) {
+                  tracksList[tKey] = { ...track, ...trackPatch };
+                  albumChanged = true;
+                  patchedAlbumTracks.push({ albumId, trackId, ...trackPatch });
+                }
+              }
+            }
+
+            if (albumChanged) {
+              await writeRtdbJson(`exclusive_albums/${albKey}/songs`, tracksList, idToken, 'PUT');
+            }
+          }
+        }
       }
 
       catalogCache.clear();
       res.json({
         success: true,
-        updatedCount: updatedSongIds.length,
+        updatedCount: updatedSongIds.length + patchedAlbumTracks.length,
+        updatedSongCount: updatedSongIds.length,
+        updatedAlbumTrackCount: patchedAlbumTracks.length,
         updatedSongIds,
         patchedSongs,
+        patchedAlbumTracks,
       });
     } catch (err: any) {
       res.status(500).json({
@@ -2515,7 +2910,11 @@ async function startServer() {
       }));
       const featuredAlbumsPaged = paginateArray(featuredAlbumsAll, page, limit);
 
-      const artistsPaged = paginateArray(artists, page, limit);
+      const followedArtistSet = new Set(user?.followedArtists || []);
+      const enrichedArtists = artists.map((a) =>
+        formatPublicArtistProfile(a, followedArtistSet.has(normalizeArtistKey(a.name)))
+      );
+      const artistsPaged = paginateArray(enrichedArtists, page, limit);
 
       const voucherList: any[] = vouchersRaw
         ? Array.isArray(vouchersRaw)
@@ -2689,12 +3088,18 @@ async function startServer() {
         : [];
       const albumTracksPaged = paginateArray(allMatchedAlbumTracks, page, limit);
 
-      const allMatchedArtists = artists.filter((art: any) =>
-        !q
-          ? true
-          : String(art?.name || '').toLowerCase().includes(q) ||
-            String(art?.realName || '').toLowerCase().includes(q)
-      );
+      const followedArtistSet = new Set(req.userContext?.followedArtists || []);
+      const allMatchedArtists = artists
+        .filter((art: any) =>
+          !q
+            ? true
+            : String(art?.name || '').toLowerCase().includes(q) ||
+              String(art?.realName || '').toLowerCase().includes(q) ||
+              String(art?.hometown || '').toLowerCase().includes(q)
+        )
+        .map((art) =>
+          formatPublicArtistProfile(art, followedArtistSet.has(normalizeArtistKey(art.name)))
+        );
       const artistsPaged = paginateArray(allMatchedArtists, page, limit);
 
       const hasMoreAny =
@@ -4187,27 +4592,13 @@ async function startServer() {
     return {
       songsPaged,
       data: {
-        ...artist,
-        displayName: artist.name,
-        isVerified: Boolean(artist.isVerified),
-        isFollowing,
-        songCount: combinedSongs.length,
-        totalSongs: combinedSongs.length,
-        totalCatalogSongs: catalogArtistSongs.length,
-        totalAlbumTracks: artistAlbumTracks.length,
-        totalPlays,
-        totalLikes,
-        details: {
-          stageName: artist.name,
-          isVerified: Boolean(artist.isVerified),
-          realName: artist.realName || null,
-          birthDate: artist.birthDate || null,
-          hometown: artist.hometown || null,
-          debutYear: artist.debutYear || null,
+        ...formatPublicArtistProfile(artist, isFollowing, {
           totalSongs: combinedSongs.length,
-          genres: Array.isArray(artist.genres) ? artist.genres : [],
-          socialLinks: artist.socialLinks || null,
-        },
+          totalCatalogSongs: catalogArtistSongs.length,
+          totalAlbumTracks: artistAlbumTracks.length,
+          totalPlays,
+          totalLikes,
+        }),
         songs: songsPaged.data,
         albumTracks: artistAlbumTracks,
       },
@@ -4241,11 +4632,7 @@ async function startServer() {
       const followedSet = new Set(user.followedArtists);
       const followedList = allArtists
         .filter((a) => followedSet.has(normalizeArtistKey(a.name)))
-        .map((a) => ({
-          ...a,
-          isVerified: Boolean(a.isVerified),
-          isFollowing: true,
-        }));
+        .map((a) => formatPublicArtistProfile(a, true));
 
       res.json({
         success: true,
@@ -4290,12 +4677,9 @@ async function startServer() {
       }
       const { page, limit } = parsePaginationParams(req.query, 10, 100);
       const paged = paginateArray(artists, page, limit);
-      const enrichedData = paged.data.map((a) => ({
-        ...a,
-        displayName: a.name,
-        isVerified: Boolean(a.isVerified),
-        isFollowing: followedSet.has(normalizeArtistKey(a.name)),
-      }));
+      const enrichedData = paged.data.map((a) =>
+        formatPublicArtistProfile(a, followedSet.has(normalizeArtistKey(a.name)))
+      );
 
       res.json({
         success: true,
@@ -4384,16 +4768,10 @@ async function startServer() {
         limit
       );
 
+      const { songs: _songsList, albumTracks: _albumTracksList, ...artistProfile } = result.data;
       res.json({
         success: true,
-        artist: {
-          id: result.data.id,
-          name: result.data.name,
-          avatarUrl: result.data.avatarUrl,
-          isVerified: result.data.isVerified,
-          isFollowing: result.data.isFollowing,
-          totalSongs: result.data.totalSongs,
-        },
+        artist: artistProfile,
         total: result.songsPaged.meta.total,
         page: result.songsPaged.meta.page,
         limit: result.songsPaged.meta.limit,

@@ -843,7 +843,7 @@ export const ArtistBioPageView: React.FC<ArtistBioPageViewProps> = ({ onEditArti
                 <div className="flex justify-between items-center gap-2 border-b border-white/[0.07] pb-2">
                   <span className="inline-flex items-center gap-2 text-white/55 shrink-0">
                     <Music style={{ color: 'var(--color-accent)' }} className="h-3.5 w-3.5 shrink-0" />
-                    <span>Số bài hát trên hệ thống</span>
+                    <span>Số bài hát</span>
                   </span>
                   <span style={{ color: 'var(--color-accent)' }} className="font-semibold tabular-nums">{artistSongs.length} bài</span>
                 </div>

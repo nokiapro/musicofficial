@@ -894,7 +894,31 @@ export const AdminApiKeysTab: React.FC = () => {
 
           <div className="space-y-3 text-xs">
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">1. Khởi tạo Trang Chủ &amp; phân trang tải dần (/home):</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-white/70 font-bold">1. Khởi tạo Trang Chủ &amp; phân trang tải dần (/home):</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(
+                      `GET ${originUrl}/api/v1/home?page=1&limit=10\nHeaders: { "x-api-key": "${activeKeyForSample}", "x-user-token": "(tùy chọn)" }`,
+                      'doc-sec-1'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white/85 flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                >
+                  {copiedId === 'doc-sec-1' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-300">Đã copy</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
 {`GET ${originUrl}/api/v1/home?page=1&limit=10
 Headers: { "x-api-key": "${activeKeyForSample}", "x-user-token": "(tùy chọn)" }
@@ -903,7 +927,31 @@ Headers: { "x-api-key": "${activeKeyForSample}", "x-user-token": "(tùy chọn)"
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">2. Đăng nhập chung Web &amp; lấy Stream URL có chữ ký (128 / 320):</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-white/70 font-bold">2. Đăng nhập chung Web &amp; lấy Stream URL có chữ ký (128 / 320):</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(
+                      `POST ${originUrl}/api/v1/auth/login\nGET ${originUrl}/api/v1/songs/:id/stream`,
+                      'doc-sec-2'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white/85 flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                >
+                  {copiedId === 'doc-sec-2' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-300">Đã copy</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-amber-200 overflow-x-auto leading-relaxed">
 {`POST ${originUrl}/api/v1/auth/login  { email, password }
 GET  ${originUrl}/api/v1/songs/:id/stream
@@ -912,7 +960,31 @@ GET  ${originUrl}/api/v1/songs/:id/stream
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">3. Mua bài hát mới trực tiếp từ App Mobile:</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-white/70 font-bold">3. Mua bài hát mới trực tiếp từ App Mobile:</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(
+                      `POST ${originUrl}/api/v1/songs/:id/purchase\nHeaders: { "x-api-key": "${activeKeyForSample}", "x-user-token": userIdToken }\nBody: { "voucherCode": "XUANKEN50" }`,
+                      'doc-sec-3'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white/85 flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                >
+                  {copiedId === 'doc-sec-3' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-300">Đã copy</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-purple-200 overflow-x-auto leading-relaxed">
 {`POST ${originUrl}/api/v1/songs/:id/purchase
 Headers: { "x-api-key": "${activeKeyForSample}", "x-user-token": userIdToken }
@@ -921,7 +993,28 @@ Body:    { "voucherCode": "XUANKEN50" } // Tùy chọn`}
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">4. Đồng bộ dấu tích xanh Ca sĩ đã xác minh cho App Android:</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-white/70 font-bold">4. Đồng bộ dấu tích xanh Ca sĩ đã xác minh cho App Android:</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(`GET ${originUrl}/api/v1/artists?verified=true`, 'doc-sec-4')
+                  }
+                  className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white/85 flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                >
+                  {copiedId === 'doc-sec-4' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-300">Đã copy</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
 {`// Mỗi bài hát & album trả về từ /home, /songs, /albums, /charts, /search đều có sẵn:
 {
@@ -937,14 +1030,38 @@ Body:    { "voucherCode": "XUANKEN50" } // Tùy chọn`}
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">5. API Thông Tin Ca Sĩ &amp; Theo Dõi cho App Mobile:</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-white/70 font-bold">5. API Thông Tin Ca Sĩ &amp; Theo Dõi cho App Mobile:</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(
+                      `GET ${originUrl}/api/v1/artists?page=1&limit=10\nGET ${originUrl}/api/v1/artists/detail?name=XuanKen&page=1&limit=10\nPOST ${originUrl}/api/v1/artists/:idOrName/follow\nGET ${originUrl}/api/v1/me/following-artists`,
+                      'doc-sec-5'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white/85 flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                >
+                  {copiedId === 'doc-sec-5' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-300">Đã copy</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-pink-200 overflow-x-auto leading-relaxed">
-{`// Lấy danh sách ca sĩ (hỗ trợ tìm kiếm ?q=, lọc ?verified=true, ?following=true):
+{`// Lấy danh sách ca sĩ (đã kèm đầy đủ details & biography):
 GET ${originUrl}/api/v1/artists?page=1&limit=10
 
-// Lấy chi tiết thông tin ca sĩ (tiểu sử, quê quán, ngày sinh, thành tích, isFollowing, bài hát):
+// Lấy chi tiết thông tin ca sĩ (Nghệ danh, Tên khai sinh, Ngày sinh, Quê quán, Khởi nghiệp, Số bài hát, Tiểu sử & Sự nghiệp):
 GET ${originUrl}/api/v1/artists/detail?name=XuanKen&page=1&limit=10
-// hoặc GET ${originUrl}/api/v1/artists/:idOrName & GET ${originUrl}/api/v1/artists/:idOrName/songs
+// Trả về: stageName, isVerified, realName, birthDate, hometown, debutYear, songCount, songCountLabel: "Số bài hát", songCountText: "80 bài", bio, achievements, socialLinks, details, biography, songs
 
 // Bật/tắt Theo dõi ca sĩ & xem danh sách ca sĩ đang theo dõi:
 POST ${originUrl}/api/v1/artists/:idOrName/follow   { "follow": true } // cần x-user-token
@@ -953,7 +1070,31 @@ GET  ${originUrl}/api/v1/me/following-artists`}
             </div>
 
             <div className="space-y-1">
-              <p className="text-white/70 font-bold">6. Phân biệt &amp; lọc Bài Miễn Phí vs Bài Trả Phí cho App Mobile:</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-white/70 font-bold">6. Phân biệt &amp; lọc Bài Miễn Phí vs Bài Trả Phí cho App Mobile:</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(
+                      `GET ${originUrl}/api/v1/songs?pricing=free&page=1&limit=10\nGET ${originUrl}/api/v1/songs?pricing=paid&page=1&limit=10`,
+                      'doc-sec-6'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white/85 flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                >
+                  {copiedId === 'doc-sec-6' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-300">Đã copy</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
               <pre className="p-3 rounded-xl bg-black/60 border border-white/10 text-[11px] font-mono text-cyan-200 overflow-x-auto leading-relaxed">
 {`// Mỗi bài hát trả về từ /home, /songs, /charts, /search, /artists/:id/songs đều có sẵn:
 {
@@ -970,25 +1111,144 @@ GET ${originUrl}/api/v1/songs?pricing=paid&page=1&limit=10`}
               </pre>
             </div>
 
-            <div className="space-y-1">
-              <p className="text-white/70 font-bold">7. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
-              <ul className="space-y-1 text-[11px] text-white/65 font-mono bg-black/30 p-3 rounded-xl border border-white/10 max-h-56 overflow-y-auto">
-                <li>• GET  /api/v1/home?page=1&amp;limit=10 &amp; /api/v1/search?q=...&amp;page=1&amp;limit=10</li>
-                <li>• POST /api/v1/auth/login | /auth/refresh</li>
-                <li>• GET|PATCH /api/v1/me &amp; GET|PATCH /api/v1/me/settings</li>
-                <li>• POST /api/v1/me/likes (song &amp; album) | /me/album-likes | GET /me/following-artists</li>
-                <li>• GET|POST /api/v1/me/blocks &amp; DELETE /api/v1/me/blocks/:songId</li>
-                <li>• GET  /api/v1/songs?pricing=free|paid&amp;page=1&amp;limit=10 | /songs/:id | /songs/:id/stream | /songs/:id/download</li>
-                <li>• GET  /api/v1/stream/:id (Proxy Range có chữ ký HMAC)</li>
-                <li>• POST /api/v1/songs/:id/play &amp; POST /api/v1/songs/:id/report</li>
-                <li>• POST /api/v1/songs/:id/purchase &amp; GET|POST /api/v1/purchases?page=1&amp;limit=10</li>
-                <li>• GET  /api/v1/vouchers &amp; /vouchers/validate?code=...&amp;songId=...</li>
-                <li>• GET|POST /api/v1/playlists?page=1&amp;limit=10 &amp; GET|PATCH|DELETE /api/v1/playlists/:id?page=1&amp;limit=10</li>
-                <li>• GET  /api/v1/albums?page=1&amp;limit=10 | /albums/:id?page=1&amp;limit=10</li>
-                <li>• GET  /api/v1/artists | /artists/detail?name=... | /artists/:id | /artists/:id/songs | POST /artists/:id/follow</li>
-                <li>• GET  /api/v1/charts | /api/v1/site</li>
-              </ul>
-            </div>
+            {(() => {
+              const endpointCatalog = [
+                { method: 'GET', path: '/api/v1/health', desc: 'Kiểm tra server online' },
+                { method: 'GET', path: '/api/v1/info', desc: 'Thông tin cấu hình API' },
+                { method: 'GET', path: '/api/v1/home?page=1&limit=10', desc: 'Trang chủ 1-call' },
+                { method: 'GET', path: '/api/v1/search?q=...&page=1&limit=10', desc: 'Tìm kiếm tổng hợp' },
+                { method: 'POST', path: '/api/v1/auth/login', desc: 'Đăng nhập tài khoản Web' },
+                { method: 'POST', path: '/api/v1/auth/refresh', desc: 'Làm mới token' },
+                { method: 'GET|PATCH', path: '/api/v1/me', desc: 'Thông tin tài khoản' },
+                { method: 'GET|PATCH', path: '/api/v1/me/settings', desc: 'Cài đặt nghe nhạc & Theme' },
+                { method: 'POST', path: '/api/v1/me/likes', desc: 'Tim / bỏ tim bài hát' },
+                { method: 'POST', path: '/api/v1/me/album-likes', desc: 'Tim / bỏ tim album' },
+                { method: 'GET', path: '/api/v1/me/following-artists', desc: 'Ca sĩ đang theo dõi' },
+                { method: 'GET|POST', path: '/api/v1/me/blocks', desc: 'Danh sách / chặn bài hát' },
+                { method: 'DELETE', path: '/api/v1/me/blocks/:songId', desc: 'Bỏ chặn bài hát' },
+                { method: 'GET', path: '/api/v1/songs?pricing=free|paid&page=1&limit=10', desc: 'Danh sách bài hát (lọc miễn phí / trả phí)' },
+                { method: 'GET', path: '/api/v1/songs/:id', desc: 'Chi tiết bài hát' },
+                { method: 'GET', path: '/api/v1/songs/:id/stream', desc: 'Lấy link stream có chữ ký (demo, 128, 320)' },
+                { method: 'GET', path: '/api/v1/songs/:id/download', desc: 'Tải bài hát (128kbps / 320kbps)' },
+                { method: 'GET', path: '/api/v1/stream/:id', desc: 'Proxy Range có chữ ký HMAC' },
+                { method: 'POST', path: '/api/v1/songs/:id/play', desc: 'Ghi nhận lượt nghe' },
+                { method: 'POST', path: '/api/v1/songs/:id/report', desc: 'Báo lỗi bài hát' },
+                { method: 'POST', path: '/api/v1/songs/:id/purchase', desc: 'Mua bản quyền bài hát' },
+                { method: 'GET|POST', path: '/api/v1/purchases?page=1&limit=10', desc: 'Lịch sử mua hàng' },
+                { method: 'GET', path: '/api/v1/vouchers', desc: 'Danh sách voucher' },
+                { method: 'GET', path: '/api/v1/vouchers/validate?code=...&songId=...', desc: 'Kiểm tra voucher' },
+                { method: 'GET|POST', path: '/api/v1/playlists?page=1&limit=10', desc: 'Playlist cá nhân' },
+                { method: 'GET|PATCH|DELETE', path: '/api/v1/playlists/:id?page=1&limit=10', desc: 'Chi tiết / sửa / xóa playlist' },
+                { method: 'GET', path: '/api/v1/albums?page=1&limit=10', desc: 'Danh sách Album' },
+                { method: 'GET', path: '/api/v1/albums/:id?page=1&limit=10', desc: 'Chi tiết Album' },
+                { method: 'GET', path: '/api/v1/artists', desc: 'Danh sách ca sĩ' },
+                { method: 'GET', path: '/api/v1/artists/detail?name=...', desc: 'Chi tiết ca sĩ theo tên' },
+                { method: 'GET', path: '/api/v1/artists/:id', desc: 'Chi tiết ca sĩ theo ID' },
+                { method: 'GET', path: '/api/v1/artists/:id/songs', desc: 'Bài hát của ca sĩ' },
+                { method: 'POST', path: '/api/v1/artists/:id/follow', desc: 'Theo dõi ca sĩ' },
+                { method: 'GET', path: '/api/v1/charts', desc: 'Bảng xếp hạng tuần & tổng' },
+                { method: 'GET', path: '/api/v1/site', desc: 'Cấu hình website' },
+              ];
+              const fullEndpointsCopyText = endpointCatalog
+                .map((ep) => `${ep.method} ${ep.path}`)
+                .join('\n');
+
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-white/70 font-bold">7. Danh sách đầy đủ Endpoints (hỗ trợ ?page=1&amp;limit=10):</p>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(originUrl, 'ep-base-url')}
+                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-cyan-300 flex items-center gap-1 cursor-pointer transition-colors"
+                        title="Copy Base URL máy chủ"
+                      >
+                        {copiedId === 'ep-base-url' ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span className="text-emerald-300">Đã copy URL</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy Base URL</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(fullEndpointsCopyText, 'ep-copy-all')}
+                        className="px-2.5 py-1 rounded-lg bg-[#9b4de0]/30 hover:bg-[#9b4de0]/50 border border-[#9b4de0]/50 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer transition-colors"
+                        title="Copy toàn bộ danh sách GET/POST Endpoints (không kèm tên miền)"
+                      >
+                        {copiedId === 'ep-copy-all' ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span className="text-emerald-300">Đã copy tất cả</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy Tất Cả</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="bg-black/40 rounded-xl border border-white/10 max-h-64 overflow-y-auto divide-y divide-white/5">
+                    {endpointCatalog.map((ep, idx) => {
+                      const copyKey = `ep-item-${idx}`;
+                      const endpointCopyText = `${ep.method} ${ep.path}`;
+                      return (
+                        <div
+                          key={`${ep.method}-${ep.path}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-white/[0.04] transition-colors group"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 font-mono text-[11px] flex-wrap">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                                  ep.method.includes('POST')
+                                    ? 'bg-amber-500/20 text-amber-300'
+                                    : ep.method.includes('DELETE')
+                                    ? 'bg-red-500/20 text-red-300'
+                                    : ep.method.includes('PATCH')
+                                    ? 'bg-purple-500/20 text-purple-300'
+                                    : 'bg-emerald-500/20 text-emerald-300'
+                                }`}
+                              >
+                                {ep.method}
+                              </span>
+                              <span className="text-white/90 break-all">{ep.path}</span>
+                            </div>
+                            <p className="text-[10px] text-white/45 mt-0.5">{ep.desc}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(endpointCopyText, copyKey)}
+                            className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white/85 flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                            title={`Copy: ${endpointCopyText}`}
+                          >
+                            {copiedId === copyKey ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-400" />
+                                <span className="text-emerald-300">Đã copy</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>

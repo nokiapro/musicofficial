@@ -1303,9 +1303,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (resolvedFormat) {
           setPreferredAudioFormatState(normalizeAudioFormat(resolvedFormat));
         }
-        if (audioSettings?.formatMap) {
-          setSongFormatMap(audioSettings.formatMap);
-        }
+        setSongFormatMap(audioSettings?.formatMap || {});
         const resolvedCrossfade =
           currentMember.crossfadeDuration !== undefined
             ? currentMember.crossfadeDuration
@@ -1405,7 +1403,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         MusicService.fetchAudioSettings(undefined).then((settings) => {
           if (settings) {
             if (settings.preferredFormat) setPreferredAudioFormatState(settings.preferredFormat);
-            if (settings.formatMap && Object.keys(settings.formatMap).length > 0) setSongFormatMap(settings.formatMap);
+            setSongFormatMap(settings.formatMap || {});
             if (settings.crossfadeDuration !== undefined) {
               setCrossfadeDurationState(settings.crossfadeDuration);
               audioEngine.setCrossfadeDuration(settings.crossfadeDuration);
@@ -1746,12 +1744,13 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setPreferredAudioFormat = (fmt: AudioFormat) => {
     const normalized = normalizeAudioFormat(fmt);
+    const clearedFormatMap: Record<string, AudioFormat> = {};
     setPreferredAudioFormatState(normalized);
-    MusicService.saveAudioSettings(normalized, songFormatMap, currentUser?.uid, crossfadeDuration);
+    setSongFormatMap(clearedFormatMap);
+    MusicService.saveAudioSettings(normalized, clearedFormatMap, currentUser?.uid, crossfadeDuration);
     if (currentSong && isPlaying) {
       const activePurchased = isSongPurchased(currentSong.id);
-      const songFormat = songFormatMap[currentSong.id] || normalized;
-      const activeCandidates = resolveAudioCandidates(currentSong, songFormat, activePurchased);
+      const activeCandidates = resolveAudioCandidates(currentSong, normalized, activePurchased);
       if (activeCandidates.length > 0) {
         audioEngine.playUrl(activeCandidates, (dur) => {
           if ((!currentSong.duration || currentSong.duration <= 0) && dur > 60) {
