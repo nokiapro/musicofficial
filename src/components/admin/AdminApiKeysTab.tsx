@@ -1447,7 +1447,7 @@ GET ${originUrl}/api/v1/songs?pricing=paid&page=1&limit=10`}
                   type="button"
                   onClick={() =>
                     copyToClipboard(
-                      `GET ${originUrl}/api/v1/songs/resolve-link?url=${encodeURIComponent(`${originUrl}/chi-con-anh-o-lai-xuanken/XK7A9M2B.html`)}\nGET ${originUrl}/api/v1/songs/:id/share`,
+                      `GET ${originUrl}/api/v1/songs/resolve-link?url=${encodeURIComponent(`${originUrl}/chi-con-anh-o-lai-xuanken/xk7a9m2b.html`)}\nGET ${originUrl}/api/v1/songs/:id/share`,
                       'doc-sec-8'
                     )
                   }
@@ -1470,11 +1470,11 @@ GET ${originUrl}/api/v1/songs?pricing=paid&page=1&limit=10`}
 {`// 1. Mọi bài hát trả về từ API đều có sẵn:
 {
   "id": "song-1794905411356",
-  "shareId": "XK7A9M2B",
+  "shareId": "xk7a9m2b",
   "slug": "chi-con-anh-o-lai-xuanken",
-  "sharePath": "/chi-con-anh-o-lai-xuanken/XK7A9M2B.html",
-  "shareUrl": "${originUrl}/chi-con-anh-o-lai-xuanken/XK7A9M2B.html",
-  "appDeepLink": "${sanitizeAppCustomScheme(appCustomScheme)}://song/song-1794905411356?code=XK7A9M2B"
+  "sharePath": "/chi-con-anh-o-lai-xuanken/xk7a9m2b.html",
+  "shareUrl": "${originUrl}/chi-con-anh-o-lai-xuanken/xk7a9m2b.html",
+  "appDeepLink": "${sanitizeAppCustomScheme(appCustomScheme)}://song/song-1794905411356?code=xk7a9m2b"
 }
 
 // 2. Khi App Mobile nhận được link web hoặc deep link, gọi 1 request để phát nhạc ngay:

@@ -34,6 +34,7 @@ import {
   Search,
   AlertTriangle,
   Wrench,
+  Coins,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { Song, AppUser, AudioFormat } from '../../types/music';
@@ -45,6 +46,7 @@ import { AdminArtistBiosTab } from './AdminArtistBiosTab';
 import { AdminApiKeysTab } from './AdminApiKeysTab';
 import { AdminAudioLinksModal } from './AdminAudioLinksModal';
 import { AdminBatchDurationModal } from './AdminBatchDurationModal';
+import { AdminBatchPriceModal } from './AdminBatchPriceModal';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
@@ -220,6 +222,7 @@ export const AdminPageView: React.FC = () => {
   const [isSongModalOpen, setIsSongModalOpen] = useState(false);
   const [isAudioLinksModalOpen, setIsAudioLinksModalOpen] = useState(false);
   const [isBatchDurationModalOpen, setIsBatchDurationModalOpen] = useState(false);
+  const [isBatchPriceModalOpen, setIsBatchPriceModalOpen] = useState(false);
   const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [editingSongId, setEditingSongId] = useState<string | null>(null);
@@ -987,6 +990,17 @@ export const AdminPageView: React.FC = () => {
               >
                 <Clock className="w-3.5 h-3.5" />
                 <span className="truncate">Rà Thời Lượng</span>
+              </button>
+
+              {/* Batch Price Set Button */}
+              <button
+                type="button"
+                onClick={() => setIsBatchPriceModalOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold shadow-md transition-transform active:scale-95 cursor-pointer"
+                title="Sét giá tiền hoặc chuyển miễn phí hàng loạt cho nhiều bài hát"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span className="truncate">Sét Giá Hàng Loạt</span>
               </button>
 
               {/* Add New Song Button */}
@@ -3264,6 +3278,11 @@ service firebase.storage {
         isOpen={isBatchDurationModalOpen}
         onClose={() => setIsBatchDurationModalOpen(false)}
         defaultScope="songs"
+      />
+
+      <AdminBatchPriceModal
+        isOpen={isBatchPriceModalOpen}
+        onClose={() => setIsBatchPriceModalOpen(false)}
       />
     </div>
   );

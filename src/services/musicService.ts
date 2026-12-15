@@ -952,6 +952,76 @@ export const MusicService = {
     };
   },
 
+  // Batch update only price / isFree / pricingType for multiple songs safely (never overwrites protected song_masters)
+  async updateSongsPriceBatch(
+    updates: Array<{ id: string; price: number }>
+  ): Promise<{ success: boolean; rtdb: boolean; firestore: boolean; error?: string }> {
+    const validUpdates = (updates || [])
+      .filter((u) => typeof u?.id === 'string' && u.id.trim() && typeof u?.price === 'number' && isFinite(u.price) && u.price >= 0)
+      .map((u) => {
+        const cleanPrice = Math.max(0, Math.round(u.price));
+        return {
+          id: u.id.trim(),
+          price: cleanPrice,
+          isFree: cleanPrice <= 0,
+          pricingType: (cleanPrice <= 0 ? 'free' : 'paid') as 'free' | 'paid',
+        };
+      });
+
+    if (validUpdates.length === 0) {
+      return { success: true, rtdb: true, firestore: true };
+    }
+
+    let rtdbSuccess = false;
+    let firestoreSuccess = false;
+    let rtdbError = '';
+    let fsError = '';
+
+    try {
+      const rtdbPatch: Record<string, any> = {};
+      validUpdates.forEach(({ id, price, isFree, pricingType }) => {
+        rtdbPatch[`songs/${id}/price`] = price;
+        rtdbPatch[`songs/${id}/isFree`] = isFree;
+        rtdbPatch[`songs/${id}/pricingType`] = pricingType;
+      });
+      await update(ref(rtdb), rtdbPatch);
+      rtdbSuccess = true;
+    } catch (err: any) {
+      rtdbError = err?.message || String(err);
+      console.warn('Firebase RTDB bulk price update warning:', err);
+    }
+
+    try {
+      const { db, doc, setDoc } = await getLazyFirestore();
+      for (let i = 0; i < validUpdates.length; i += 25) {
+        const chunk = validUpdates.slice(i, i + 25);
+        const results = await Promise.allSettled(
+          chunk.map(({ id, price, isFree, pricingType }) =>
+            setDoc(
+              doc(db, 'songs', id),
+              sanitizeForFirestore({ price, isFree, pricingType }),
+              { merge: true }
+            )
+          )
+        );
+        if (results.some((r) => r.status === 'fulfilled')) {
+          firestoreSuccess = true;
+        }
+      }
+    } catch (err: any) {
+      fsError = err?.message || String(err);
+      console.warn('Firestore bulk price update warning:', err);
+    }
+
+    const overallSuccess = rtdbSuccess || firestoreSuccess;
+    return {
+      success: overallSuccess,
+      rtdb: rtdbSuccess,
+      firestore: firestoreSuccess,
+      error: overallSuccess ? undefined : (rtdbError || fsError || 'PERMISSION_DENIED'),
+    };
+  },
+
   // Delete song from RTDB and Firestore
   async deleteSong(songId: string): Promise<boolean> {
     try {

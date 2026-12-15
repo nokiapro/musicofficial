@@ -22,10 +22,8 @@ export const ShareModal: React.FC = () => {
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://xuanken.name.vn';
-  const shareUrl = activeSong.shareUrl && activeSong.shareUrl.startsWith(origin)
-    ? activeSong.shareUrl
-    : buildSongPermalinkUrl(origin, activeSong);
-  const shareCode = activeSong.shareId || getSongShareCode(activeSong.id);
+  const shareUrl = buildSongPermalinkUrl(origin, activeSong);
+  const shareCode = getSongShareCode(activeSong.id, activeSong.shareId);
   const appDeepLink = buildSongAppDeepLink(activeSong, siteSettings?.appCustomScheme);
 
   const handleCopy = (kind: 'web' | 'app' = 'web') => {

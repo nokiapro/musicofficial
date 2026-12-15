@@ -136,6 +136,9 @@ interface MusicContextType {
     songUpdates: Array<{ id: string; duration: number }>,
     albumTrackUpdates: Array<{ albumId: string; songId: string; duration: number }>
   ) => Promise<{ success: boolean; updatedSongs: number; updatedAlbumTracks: number; error?: string }>;
+  batchUpdateSongsPrice: (
+    updates: Array<{ id: string; price: number }>
+  ) => Promise<{ success: boolean; updatedSongs: number; error?: string }>;
   removeSong: (songId: string) => Promise<{ success: boolean; error?: string }>;
   syncAllToFirebase: () => Promise<{ success: boolean; rtdb: boolean; firestore: boolean; error?: string; details: string }>;
   seedDefaultSongs: () => Promise<{ success: boolean; error?: string }>;
@@ -3507,6 +3510,54 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
+  const batchUpdateSongsPrice = async (
+    updates: Array<{ id: string; price: number }>
+  ): Promise<{ success: boolean; updatedSongs: number; error?: string }> => {
+    const cleanUpdates = (updates || []).filter(
+      (u) => u.id && typeof u.price === 'number' && isFinite(u.price) && u.price >= 0
+    );
+
+    const priceMap = new Map<string, number>();
+    cleanUpdates.forEach((u) => priceMap.set(u.id, Math.max(0, Math.round(u.price))));
+
+    if (priceMap.size === 0) {
+      return { success: true, updatedSongs: 0 };
+    }
+
+    const applyPricePatch = <T extends Song>(item: T): T => {
+      if (!priceMap.has(item.id)) return item;
+      const newPrice = priceMap.get(item.id)!;
+      const isFree = newPrice <= 0;
+      return {
+        ...item,
+        price: newPrice,
+        isFree,
+        pricingType: isFree ? 'free' : 'paid',
+      };
+    };
+
+    const nextSongs = songsRef.current.map((s) => applyPricePatch(s));
+    songsRef.current = nextSongs;
+    setSongs(nextSongs);
+
+    setQueue((prev) => prev.map((q) => (q.isAlbumTrack ? q : applyPricePatch(q))));
+
+    setCurrentSong((prev) => {
+      if (!prev || prev.isAlbumTrack) return prev;
+      return applyPricePatch(prev);
+    });
+
+    const res = await MusicService.updateSongsPriceBatch(
+      Array.from(priceMap.entries()).map(([id, price]) => ({ id, price }))
+    );
+
+    return {
+      success: res.success,
+      updatedSongs: priceMap.size,
+      error: res.error,
+    };
+  };
+
   const removeSong = async (songId: string) => {
     const nextMasters = { ...songMastersRef.current };
     delete nextMasters[songId];
@@ -4544,6 +4595,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         topUpBalance,
         addNewSong,
         editSong,
+        batchUpdateSongsPrice,
         removeSong,
         syncAllToFirebase,
         seedDefaultSongs,

@@ -71,14 +71,14 @@ export function getSongShareCode(
 ): string {
   const explicit = String(customShareId || '').trim();
   if (explicit && /^[A-Za-z0-9_-]{4,32}$/.test(explicit)) {
-    return explicit;
+    return explicit.toLowerCase();
   }
   const cleanId = String(songId || 'song').trim() || 'song';
   const h1 = fnv1aHash(cleanId, 0x811c9dc5);
   const h2 = fnv1aHash(`${cleanId}#xk`, 0x9e3779b1);
   const combined = (BigInt(h1) << 16n) ^ BigInt(h2);
-  const codeBody = combined.toString(36).toUpperCase().padStart(6, '0').slice(-6);
-  return `XK${codeBody}`;
+  const codeBody = combined.toString(36).toLowerCase().padStart(6, '0').slice(-6);
+  return `xk${codeBody}`;
 }
 
 export interface SongPermalinkLike {
