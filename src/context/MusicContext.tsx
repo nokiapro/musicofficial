@@ -7,6 +7,7 @@ import { MusicService, mergeDailyCheckInStates, normalizeLegacyLogoUrl, LEGACY_D
 import { calculateDailyCheckInReward, CheckInRewardBreakdown, getVietnamDateParts, getYesterdayVietnamKey } from '../utils/vietnamHolidays';
 import { buildAutoArtistBio, extractCatalogArtists, formatArtistName, normalizeArtistKey, parseArtistNames, songHasArtist } from '../utils/artistUtils';
 import { buildAudioCandidateUrls, normalizeAudioFormat } from '../utils/audioUrlUtils';
+import { buildSongPermalinkPath, buildSongSlug, matchesSongPermalinkIdentifier, parseSongPermalinkPath } from '../utils/songPermalink';
 
 export interface PlaybackNotice {
   id: number;
@@ -167,6 +168,8 @@ interface MusicContextType {
   setIsShareModalOpen: (open: boolean) => void;
   songToShare: Song | null;
   openShareModal: (song: Song) => void;
+  openedViaPermalinkSong: Song | null;
+  dismissDeepLinkBanner: () => void;
 
   // Vouchers & Coupons
   vouchers: Voucher[];
@@ -585,6 +588,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Share & Deep Linking
   const [isShareModalOpen, setIsShareModalOpen] = useState<boolean>(false);
   const [songToShare, setSongToShare] = useState<Song | null>(null);
+  const [openedViaPermalinkSong, setOpenedViaPermalinkSong] = useState<Song | null>(null);
+  const dismissDeepLinkBanner = () => setOpenedViaPermalinkSong(null);
 
   // Vouchers
 
@@ -2037,6 +2042,9 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     audioEngine.setOnEnded(() => {
       handleSongEndRef.current();
     });
+    audioEngine.setOnAutoplayBlocked(() => {
+      setIsPlaying(false);
+    });
     audioEngine.setOnError((errInfo) => {
       const songTitle = currentSongRef.current?.title || 'bài hát này';
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -2095,6 +2103,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
     return () => {
       audioEngine.setOnEnded(null);
+      audioEngine.setOnAutoplayBlocked(null);
       audioEngine.setOnError(null);
     };
   }, []);
@@ -3608,18 +3617,36 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, [currentSong, isPlaying]);
 
-  // 2. Deep Linking (?song=song-id or ?album=album-id or ?playlist=playlist-id)
+  // 2. Deep Linking (/:slug/:code.html, /bai-hat/:slug/:code.html, ?song=song-id, ?album=, ?playlist=)
   const hasProcessedDeepLinkRef = useRef(false);
   useEffect(() => {
     if (hasProcessedDeepLinkRef.current) return;
     try {
       let songParam: string | null = null;
+      let slugHint: string | null = null;
       let albumParam: string | null = null;
       let playlistParam: string | null = null;
 
       if (typeof window !== 'undefined') {
+        const ssrPayload = (window as unknown as { __XUANKEN_SHARED_SONG__?: { songId?: string; shareId?: string; slug?: string } }).__XUANKEN_SHARED_SONG__;
+        const metaSongId = document.querySelector('meta[name="xuanken:song-id"]')?.getAttribute('content');
+        const parsedPath = parseSongPermalinkPath(window.location.pathname);
+
+        if (ssrPayload?.songId) {
+          songParam = ssrPayload.songId;
+          slugHint = ssrPayload.slug || parsedPath?.slug || null;
+        } else if (metaSongId) {
+          songParam = metaSongId;
+          slugHint = parsedPath?.slug || null;
+        } else if (parsedPath) {
+          songParam = parsedPath.code;
+          slugHint = parsedPath.slug;
+        }
+
         const urlObj = new URL(window.location.href);
-        songParam = urlObj.searchParams.get('song');
+        if (!songParam) {
+          songParam = urlObj.searchParams.get('song');
+        }
         albumParam = urlObj.searchParams.get('album');
         playlistParam = urlObj.searchParams.get('playlist');
 
@@ -3633,46 +3660,58 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       if (songParam) {
-        const decodedParam = decodeURIComponent(songParam).trim().toLowerCase();
+        const decodedParam = decodeURIComponent(songParam).trim();
 
         // Check if library/albums have loaded yet; if not, wait for next render
         const hasSongsLoaded = (songs && songs.length > 0) || (exclusiveAlbums && exclusiveAlbums.length > 0);
         if (!hasSongsLoaded) return;
 
-        // Search in standard songs
-        const standardSong = (songs || []).find(
-          (s) => s.id.toLowerCase() === decodedParam ||
-                 `song-${s.id}`.toLowerCase() === decodedParam ||
-                 s.id.toLowerCase() === `song-${decodedParam}`
-        );
+        // Search in standard songs (matches song.id, shareId, or deterministic shareCode)
+        const standardSong =
+          (songs || []).find((s) => matchesSongPermalinkIdentifier(s, decodedParam)) ||
+          (slugHint
+            ? (songs || []).find((s) => buildSongSlug(s.title, s.artists) === slugHint.toLowerCase())
+            : undefined);
         if (standardSong) {
           hasProcessedDeepLinkRef.current = true;
+          setOpenedViaPermalinkSong(standardSong);
           playSong(standardSong);
           return;
         }
 
         // Search in allSearchableSongs
-        const searchableSong = (allSearchableSongs || []).find(
-          (s) => s.id.toLowerCase() === decodedParam ||
-                 `song-${s.id}`.toLowerCase() === decodedParam ||
-                 s.id.toLowerCase() === `song-${decodedParam}`
-        );
+        const searchableSong =
+          (allSearchableSongs || []).find((s) => matchesSongPermalinkIdentifier(s, decodedParam)) ||
+          (slugHint
+            ? (allSearchableSongs || []).find((s) => buildSongSlug(s.title, s.artists) === slugHint.toLowerCase())
+            : undefined);
         if (searchableSong) {
           hasProcessedDeepLinkRef.current = true;
+          setOpenedViaPermalinkSong(searchableSong);
           playSong(searchableSong);
           return;
         }
 
         // Search in curated albums
         for (const alb of (exclusiveAlbums || [])) {
-          const track = (alb.songs || []).find(
-            (s) => s.id.toLowerCase() === decodedParam ||
-                   `song-${s.id}`.toLowerCase() === decodedParam ||
-                   s.id.toLowerCase() === `song-${decodedParam}`
-          );
+          const track =
+            (alb.songs || []).find((s) => matchesSongPermalinkIdentifier(s, decodedParam)) ||
+            (slugHint
+              ? (alb.songs || []).find((s) => buildSongSlug(s.title, s.artists || alb.artist) === slugHint.toLowerCase())
+              : undefined);
           if (track) {
             hasProcessedDeepLinkRef.current = true;
             setSelectedAlbum(alb);
+            setOpenedViaPermalinkSong({
+              ...track,
+              albumId: alb.id,
+              album: alb.title,
+              artists: track.artists || alb.artist,
+              coverImage: track.coverImage || alb.coverImage,
+              price: 0,
+              lyrics: track.lyrics || [],
+              isAlbumTrack: true,
+            });
             playAlbumTrack(track, alb);
             return;
           }
@@ -3698,6 +3737,21 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     } catch (e) {}
   }, [songs, exclusiveAlbums, playlists, allSearchableSongs]);
+
+  // 2b. Sync browser address bar to ZingMP3-style /:slug/:code.html when playing a song
+  useEffect(() => {
+    if (typeof window === 'undefined' || !currentSong) return;
+    try {
+      const nextPath = buildSongPermalinkPath(currentSong);
+      const isWebForced = /[?&]web=1(?:&|$)/i.test(window.location.search);
+      const nextUrl = isWebForced ? `${nextPath}?web=1` : nextPath;
+      if (window.location.pathname !== nextPath || (window.location.search && !isWebForced)) {
+        window.history.replaceState(null, '', nextUrl);
+      }
+      const brand = siteSettings?.siteName?.trim() || 'XuanKen Music';
+      document.title = `${currentSong.title} - ${currentSong.artists} | ${brand}`;
+    } catch {}
+  }, [currentSong?.id, currentSong?.title, currentSong?.artists, siteSettings?.siteName]);
 
   // 3. Playback Rate & Crossfade setters
   const setPlaybackRate = (rate: number) => {
@@ -4398,6 +4452,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setIsShareModalOpen,
         songToShare,
         openShareModal,
+        openedViaPermalinkSong,
+        dismissDeepLinkBanner,
         vouchers,
         applyVoucher,
         addVoucher,

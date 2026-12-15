@@ -40,6 +40,7 @@ export class AudioEngine {
   private wakeLock: any = null;
   private onEndedCallback: (() => void) | null = null;
   private onErrorCallback: ((err: AudioPlaybackErrorInfo) => void) | null = null;
+  private onAutoplayBlockedCallback: (() => void) | null = null;
 
   private isManualPause: boolean = false;
   private wasInterrupted: boolean = false;
@@ -514,6 +515,10 @@ export class AudioEngine {
     this.onErrorCallback = cb;
   }
 
+  public setOnAutoplayBlocked(cb: (() => void) | null) {
+    this.onAutoplayBlockedCallback = cb;
+  }
+
   public getCurrentUrl(): string | null {
     return this.currentUrl;
   }
@@ -609,6 +614,9 @@ export class AudioEngine {
           if (err?.name === 'NotAllowedError') {
             this.isPlaying = false;
             this.stopWatchdog();
+            if (this.onAutoplayBlockedCallback) {
+              this.onAutoplayBlockedCallback();
+            }
           } else {
             this.attemptStreamRecovery('play-rejected');
           }
@@ -634,6 +642,9 @@ export class AudioEngine {
           if (err?.name === 'NotAllowedError') {
             this.isPlaying = false;
             this.stopWatchdog();
+            if (this.onAutoplayBlockedCallback) {
+              this.onAutoplayBlockedCallback();
+            }
           } else {
             this.attemptStreamRecovery('resume-play-rejected');
           }

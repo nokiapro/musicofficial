@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { X, Copy, Check, Share2, Facebook, Send, Link as LinkIcon } from 'lucide-react';
+import { X, Copy, Check, Share2, Facebook, Send, Link as LinkIcon, Smartphone } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { formatArtistsString } from '../../utils/artistUtils';
 import { ArtistNames } from './ArtistNames';
 import { useAnimatedData } from '../../hooks/useAnimatedPresence';
+import { buildSongAppDeepLink, buildSongPermalinkUrl, getSongShareCode } from '../../utils/songPermalink';
 
 export const ShareModal: React.FC = () => {
-  const { isShareModalOpen, setIsShareModalOpen, songToShare, theme } = useMusic();
-  const [copied, setCopied] = useState(false);
+  const { isShareModalOpen, setIsShareModalOpen, songToShare, theme, siteSettings } = useMusic();
+  const [copied, setCopied] = useState<'web' | 'app' | null>(null);
 
   const { activeData: activeSong, shouldRender, isClosing } = useAnimatedData(
     isShareModalOpen ? songToShare : null,
@@ -21,14 +22,18 @@ export const ShareModal: React.FC = () => {
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://xuanken.name.vn';
-  const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
-  const shareUrl = `${origin}${pathname}?song=${encodeURIComponent(activeSong.id)}`;
+  const shareUrl = activeSong.shareUrl && activeSong.shareUrl.startsWith(origin)
+    ? activeSong.shareUrl
+    : buildSongPermalinkUrl(origin, activeSong);
+  const shareCode = activeSong.shareId || getSongShareCode(activeSong.id);
+  const appDeepLink = buildSongAppDeepLink(activeSong, siteSettings?.appCustomScheme);
 
-  const handleCopy = () => {
+  const handleCopy = (kind: 'web' | 'app' = 'web') => {
     try {
-      navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 3000);
+      const value = kind === 'app' ? appDeepLink : shareUrl;
+      navigator.clipboard.writeText(value);
+      setCopied(kind);
+      setTimeout(() => setCopied(null), 3000);
     } catch (e) {
       // Fallback
     }
@@ -44,7 +49,7 @@ export const ShareModal: React.FC = () => {
         });
       } catch (e) {}
     } else {
-      handleCopy();
+      handleCopy('web');
     }
   };
 
@@ -52,7 +57,7 @@ export const ShareModal: React.FC = () => {
     try {
       window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, '_blank', 'noopener,noreferrer');
     } catch (e) {
-      handleCopy();
+      handleCopy('web');
     }
   };
 
@@ -60,7 +65,7 @@ export const ShareModal: React.FC = () => {
     try {
       window.open(`https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(`Nghe "${activeSong.title}" trên XuanKen Music`)}`, '_blank', 'noopener,noreferrer');
     } catch (e) {
-      handleCopy();
+      handleCopy('web');
     }
   };
 
@@ -91,7 +96,7 @@ export const ShareModal: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-bold">Chia Sẻ Bài Hát</h2>
-              <p className="text-[11px] text-white/50">Liên kết trực tiếp (Deep Linking)</p>
+              <p className="text-[11px] text-white/50">Link chuẩn SEO · Tự mở App Mobile hoặc Web</p>
             </div>
           </div>
           <button
@@ -121,13 +126,16 @@ export const ShareModal: React.FC = () => {
             <div className="text-xs text-white/60 truncate">
               <ArtistNames artists={activeSong.artists} interactive={false} badgeClassName="w-3 h-3" linkClassName="text-white/60" />
             </div>
-            <span className="text-[10px] text-purple-400 font-semibold">{activeSong.audioFormat} • XuanKen Music</span>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="text-[10px] text-purple-400 font-semibold">{activeSong.audioFormat} • XuanKen Music</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-white/70">ID: {shareCode}</span>
+            </div>
           </div>
         </div>
 
-        {/* Link Input & Copy */}
+        {/* Web Permalink Input & Copy */}
         <div className="mt-4 space-y-1.5">
-          <label className="text-xs font-bold text-white/70">Đường dẫn liên kết trực tiếp</label>
+          <label className="text-xs font-bold text-white/70">Link bài hát (Mobile tự mở App · PC mở Web PC)</label>
           <div className="flex items-center gap-2">
             <div className="flex-1 flex items-center gap-2 px-3 py-2.5 rounded-xl bg-black/40 border border-white/10 text-xs text-white/80 overflow-hidden">
               <LinkIcon className="w-4 h-4 text-white/40 shrink-0" />
@@ -139,22 +147,49 @@ export const ShareModal: React.FC = () => {
               />
             </div>
             <button
-              onClick={handleCopy}
-              className={`px-3.5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shrink-0 shadow-md ${
-                copied
+              onClick={() => handleCopy('web')}
+              className={`px-3.5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shrink-0 shadow-md cursor-pointer ${
+                copied === 'web'
                   ? 'bg-emerald-500 text-white'
                   : 'bg-[#9b4de0] hover:bg-[#8539c9] text-white'
               }`}
             >
-              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
+              {copied === 'web' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              <span>{copied === 'web' ? 'Đã chép' : 'Sao chép'}</span>
             </button>
           </div>
-          {copied && (
+          {copied === 'web' && (
             <p className="text-[11px] text-emerald-400 font-medium">
-              Đã sao chép liên kết vào bộ nhớ tạm! Người nhận mở link sẽ phát bài hát này.
+              Đã sao chép link bài hát! Trên Mobile có cài App sẽ tự mở vào App, chưa cài sẽ mở Web Mobile.
             </p>
           )}
+        </div>
+
+        {/* Mobile App Scheme Deep Link */}
+        <div className="mt-3 space-y-1">
+          <label className="text-[11px] font-bold text-white/55 flex items-center gap-1.5">
+            <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Deep Link trực tiếp vào App Mobile</span>
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              readOnly
+              value={appDeepLink}
+              className="flex-1 px-2.5 py-2 rounded-xl bg-black/35 border border-white/10 focus:outline-none text-[10px] text-emerald-300 font-mono truncate"
+            />
+            <button
+              onClick={() => handleCopy('app')}
+              className={`px-3 py-2 rounded-xl font-bold text-[11px] flex items-center gap-1 transition-all shrink-0 cursor-pointer ${
+                copied === 'app'
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-white/10 hover:bg-white/20 text-white/85'
+              }`}
+            >
+              {copied === 'app' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied === 'app' ? 'Đã chép' : 'Copy'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Social Share Buttons */}

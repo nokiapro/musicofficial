@@ -5,6 +5,7 @@ import type { Request, Response, NextFunction } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Readable } from 'node:stream';
 import {
   calculateDailyCheckInReward,
@@ -12,6 +13,19 @@ import {
   getVietnamDateParts,
   getYesterdayVietnamKey,
 } from './src/utils/vietnamHolidays.ts';
+import {
+  buildAndroidIntentUrl,
+  buildSongAppDeepLink,
+  buildSongPermalinkPath,
+  buildSongSlug,
+  DEFAULT_ANDROID_PACKAGE,
+  DEFAULT_APP_CUSTOM_SCHEME,
+  extractSongIdentifierFromInput,
+  getSongShareCode,
+  matchesSongPermalinkIdentifier,
+  parseSongPermalinkPath,
+  sanitizeAppCustomScheme,
+} from './src/utils/songPermalink.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -70,6 +84,77 @@ interface RawSong {
   wavUrl?: string;
   isAlbumTrack?: boolean;
   albumId?: string;
+  shareId?: string;
+}
+
+interface AppDeepLinkConfig {
+  appCustomScheme: string;
+  androidPackageName: string;
+  androidSha256: string;
+  iosBundleId: string;
+  autoOpenMobileApp: boolean;
+}
+
+const requestRuntimeStore = new AsyncLocalStorage<{
+  baseUrl: string;
+  deepLinkConfig: AppDeepLinkConfig;
+}>();
+
+function extractAppDeepLinkConfig(settings?: Record<string, unknown> | null): AppDeepLinkConfig {
+  const raw = settings && typeof settings === 'object' ? settings : {};
+  return {
+    appCustomScheme: sanitizeAppCustomScheme(
+      typeof raw.appCustomScheme === 'string' ? raw.appCustomScheme : DEFAULT_APP_CUSTOM_SCHEME
+    ),
+    androidPackageName:
+      typeof raw.androidPackageName === 'string' ? raw.androidPackageName.trim() : '',
+    androidSha256:
+      typeof raw.androidSha256 === 'string' ? raw.androidSha256.trim() : '',
+    iosBundleId:
+      typeof raw.iosBundleId === 'string' ? raw.iosBundleId.trim() : '',
+    autoOpenMobileApp:
+      typeof raw.autoOpenMobileApp === 'boolean' ? raw.autoOpenMobileApp : true,
+  };
+}
+
+function buildSongPermalinkMeta(song: {
+  id: string;
+  title?: string | null;
+  artists?: string | null;
+  shareId?: string | null;
+}) {
+  const ctx = requestRuntimeStore.getStore();
+  const shareId = getSongShareCode(song.id, song.shareId);
+  const slug = buildSongSlug(song.title, song.artists);
+  const sharePath = buildSongPermalinkPath({
+    id: song.id,
+    title: song.title,
+    artists: song.artists,
+    shareId,
+  });
+  const baseUrl = ctx?.baseUrl || '';
+  const shareUrl = baseUrl ? `${baseUrl}${sharePath}` : sharePath;
+  const scheme = ctx?.deepLinkConfig?.appCustomScheme || DEFAULT_APP_CUSTOM_SCHEME;
+  const appDeepLink = buildSongAppDeepLink(
+    { id: song.id, title: song.title, artists: song.artists, shareId },
+    scheme
+  );
+  return {
+    shareId,
+    slug,
+    sharePath,
+    shareUrl,
+    appDeepLink,
+  };
+}
+
+function escapeHtmlAttr(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 type AudioFormat = '128' | '320';
@@ -975,6 +1060,11 @@ function toCompactSong(
           audioUrl: song.audioUrl,
         }
       : {}),
+    shareId: song.shareId,
+    slug: song.slug,
+    sharePath: song.sharePath,
+    shareUrl: song.shareUrl,
+    appDeepLink: song.appDeepLink,
     streamEndpoint: `/api/v1/songs/${song.id}/stream`,
   };
 }
@@ -1129,6 +1219,12 @@ function sanitizeSongForUser(
     audioUrl,
     lyrics: Array.isArray(raw?.lyrics) ? raw.lyrics : [],
     lrcRaw: raw?.lrcRaw || null,
+    ...buildSongPermalinkMeta({
+      id,
+      title: raw?.title || 'Bài Hát Chưa Đặt Tên',
+      artists: raw?.artists || 'XuanKen',
+      shareId: raw?.shareId,
+    }),
   };
 }
 
@@ -1183,6 +1279,12 @@ function sanitizeAlbumSongForUser(
     audioUrl,
     lyrics: Array.isArray(raw?.lyrics) ? raw.lyrics : [],
     lrcRaw: raw?.lrcRaw || null,
+    ...buildSongPermalinkMeta({
+      id,
+      title: raw?.title || `Bài hát ${idx + 1}`,
+      artists: raw?.artists || albumArtist,
+      shareId: raw?.shareId,
+    }),
   };
 }
 
@@ -1692,6 +1794,37 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
+
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    const baseUrl = getRequestBaseUrl(req);
+    const shouldLoadDeepLinkCfg =
+      req.path.startsWith('/api') ||
+      req.path.endsWith('.html') ||
+      req.path.startsWith('/.well-known') ||
+      req.path === '/apple-app-site-association';
+
+    if (!shouldLoadDeepLinkCfg) {
+      requestRuntimeStore.run(
+        { baseUrl, deepLinkConfig: extractAppDeepLinkConfig(null) },
+        () => next()
+      );
+      return;
+    }
+
+    fetchCachedRtdb<Record<string, unknown>>('site_settings', 10000)
+      .then((settings) => {
+        requestRuntimeStore.run(
+          { baseUrl, deepLinkConfig: extractAppDeepLinkConfig(settings) },
+          () => next()
+        );
+      })
+      .catch(() => {
+        requestRuntimeStore.run(
+          { baseUrl, deepLinkConfig: extractAppDeepLinkConfig(null) },
+          () => next()
+        );
+      });
+  });
 
   // Apply CORS to all /api routes
   app.use('/api', apiCorsMiddleware);
@@ -2816,7 +2949,9 @@ async function startServer() {
         'POST /api/v1/me/album-likes',
         'GET|POST /api/v1/me/blocks & DELETE /api/v1/me/blocks/:songId',
         'GET  /api/v1/songs',
+        'GET  /api/v1/songs/resolve-link?url=... (giải mã link bài hát /:slug/:code.html hoặc deep link)',
         'GET  /api/v1/songs/:id',
+        'GET  /api/v1/songs/:id/share (lấy link chia sẻ chuẩn web & deep link app mobile)',
         'GET  /api/v1/songs/:id/stream',
         'GET  /api/v1/songs/:id/download',
         'POST /api/v1/songs/:id/play',
@@ -2945,9 +3080,12 @@ async function startServer() {
         hasMore: songsPaged.meta.hasMore,
         nextPage: songsPaged.meta.nextPage,
         verifiedArtistNames,
-        site: normalizeSiteSettingsResponse(settings) || {
-          siteName: '',
-          siteSlogan: '',
+        site: {
+          ...(normalizeSiteSettingsResponse(settings) || {
+            siteName: '',
+            siteSlogan: '',
+          }),
+          appDeepLinkConfig: extractAppDeepLinkConfig(settings),
         },
         user: user
           ? {
@@ -3826,22 +3964,226 @@ async function startServer() {
     }
   });
 
-  publicRouter.get('/songs/:id', async (req: AuthenticatedApiRequest, res: Response) => {
+  async function findSongOrAlbumTrack(
+    identifier: string,
+    userCtx?: UserContext,
+    slugHint?: string | null
+  ) {
+    const cleanId = String(identifier || '').trim();
+    const [songs, albums] = await Promise.all([
+      getAllSongsForUser(userCtx),
+      getAllAlbumsForUser(userCtx),
+    ]);
+
+    if (cleanId) {
+      const catalogMatch = songs.find((s) => matchesSongPermalinkIdentifier(s, cleanId));
+      if (catalogMatch) {
+        return {
+          song: catalogMatch,
+          isAlbumTrack: false,
+          album: null as any,
+          matchedBy: catalogMatch.id.toLowerCase() === cleanId.toLowerCase() ? 'id' : 'shareId',
+        };
+      }
+
+      for (const alb of albums) {
+        const track = (alb.songs || []).find((t) => matchesSongPermalinkIdentifier(t, cleanId));
+        if (track) {
+          return {
+            song: {
+              ...track,
+              album: alb.title,
+              releaseDate: alb.releaseYear || '2026',
+              composer: track.artists || alb.artist,
+              genre: alb.genre || 'V-Pop',
+              provider: 'XuanKen Official',
+              coverGradient: 'from-purple-900 to-indigo-950',
+              likesCount: 0,
+              isAlbumTrack: true,
+              albumId: alb.id,
+            } as any,
+            isAlbumTrack: true,
+            album: alb,
+            matchedBy: track.id.toLowerCase() === cleanId.toLowerCase() ? 'id' : 'shareId',
+          };
+        }
+      }
+    }
+
+    const cleanSlug = String(slugHint || '').trim().toLowerCase();
+    if (cleanSlug) {
+      const bySlugCatalog = songs.find((s) => s.slug.toLowerCase() === cleanSlug);
+      if (bySlugCatalog) {
+        return {
+          song: bySlugCatalog,
+          isAlbumTrack: false,
+          album: null as any,
+          matchedBy: 'slug',
+        };
+      }
+      for (const alb of albums) {
+        const bySlugTrack = (alb.songs || []).find((t) => t.slug.toLowerCase() === cleanSlug);
+        if (bySlugTrack) {
+          return {
+            song: {
+              ...bySlugTrack,
+              album: alb.title,
+              releaseDate: alb.releaseYear || '2026',
+              composer: bySlugTrack.artists || alb.artist,
+              genre: alb.genre || 'V-Pop',
+              provider: 'XuanKen Official',
+              coverGradient: 'from-purple-900 to-indigo-950',
+              likesCount: 0,
+              isAlbumTrack: true,
+              albumId: alb.id,
+            } as any,
+            isAlbumTrack: true,
+            album: alb,
+            matchedBy: 'slug',
+          };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  publicRouter.get('/songs/resolve-link', async (req: AuthenticatedApiRequest, res: Response) => {
     try {
-      const [songs, artists] = await Promise.all([
-        getAllSongsForUser(req.userContext),
+      const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+      const rawPath = typeof req.query.path === 'string' ? req.query.path.trim() : '';
+      const rawCode = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+      const rawId = typeof req.query.id === 'string' ? req.query.id.trim() : '';
+      const rawInput = rawUrl || rawPath || rawCode || rawId;
+
+      if (!rawInput) {
+        res.status(400).json({
+          success: false,
+          error: 'Thiếu tham số ?url=, ?path=, ?code= hoặc ?id= để giải mã liên kết bài hát.',
+        });
+        return;
+      }
+
+      const parsedPermalink = parseSongPermalinkPath(rawInput);
+      const identifier = parsedPermalink?.code || extractSongIdentifierFromInput(rawInput) || rawInput;
+      const [resolved, artists, settings] = await Promise.all([
+        findSongOrAlbumTrack(identifier, req.userContext, parsedPermalink?.slug),
         getAllPublicArtists(),
+        fetchCachedRtdb<Record<string, unknown>>('site_settings', 10000),
       ]);
-      const found = songs.find((s) => s.id === req.params.id);
-      if (!found) {
+
+      if (!resolved) {
+        res.status(404).json({
+          success: false,
+          error: 'Không tìm thấy bài hát tương ứng với liên kết này.',
+        });
+        return;
+      }
+
+      const found = resolved.song;
+      const artistMap = buildArtistLookup(artists);
+      const deepLinkConfig = extractAppDeepLinkConfig(settings);
+      const baseUrl = getRequestBaseUrl(req);
+      const shareUrl = `${baseUrl}${found.sharePath}`;
+      const appDeepLink = buildSongAppDeepLink(found, deepLinkConfig.appCustomScheme);
+      const androidIntentUrl = buildAndroidIntentUrl(found, {
+        customScheme: deepLinkConfig.appCustomScheme,
+        androidPackageName: deepLinkConfig.androidPackageName,
+        fallbackWebUrl: shareUrl,
+      });
+      const streamUrls = buildStreamUrlsForSong(req, found, req.userContext?.uid);
+
+      res.json({
+        success: true,
+        authenticated: Boolean(req.userContext),
+        matchedBy: resolved.matchedBy,
+        isAlbumTrack: resolved.isAlbumTrack,
+        album: resolved.album
+          ? { id: resolved.album.id, title: resolved.album.title, artist: resolved.album.artist }
+          : null,
+        link: {
+          shareId: found.shareId,
+          slug: found.slug,
+          sharePath: found.sharePath,
+          shareUrl,
+          appDeepLink,
+          androidIntentUrl,
+        },
+        appConfig: deepLinkConfig,
+        data: {
+          ...found,
+          shareUrl,
+          appDeepLink,
+          ...resolveArtistsMeta(found.artists, artistMap),
+          streamEndpoint: `/api/v1/songs/${found.id}/stream`,
+          streamUrls,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Lỗi giải mã liên kết bài hát' });
+    }
+  });
+
+  publicRouter.get('/songs/:id/share', async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const [resolved, settings] = await Promise.all([
+        findSongOrAlbumTrack(req.params.id, req.userContext),
+        fetchCachedRtdb<Record<string, unknown>>('site_settings', 10000),
+      ]);
+      if (!resolved) {
         res.status(404).json({ success: false, error: 'Không tìm thấy bài hát.' });
         return;
       }
+      const found = resolved.song;
+      const deepLinkConfig = extractAppDeepLinkConfig(settings);
+      const baseUrl = getRequestBaseUrl(req);
+      const shareUrl = `${baseUrl}${found.sharePath}`;
+      const appDeepLink = buildSongAppDeepLink(found, deepLinkConfig.appCustomScheme);
+      const androidIntentUrl = buildAndroidIntentUrl(found, {
+        customScheme: deepLinkConfig.appCustomScheme,
+        androidPackageName: deepLinkConfig.androidPackageName,
+        fallbackWebUrl: shareUrl,
+      });
+
+      res.json({
+        success: true,
+        data: {
+          songId: found.id,
+          title: found.title,
+          artists: found.artists,
+          coverImage: found.coverImage || OFFICIAL_LOGO_URL,
+          isAlbumTrack: resolved.isAlbumTrack,
+          albumId: resolved.album?.id || null,
+          shareId: found.shareId,
+          slug: found.slug,
+          sharePath: found.sharePath,
+          shareUrl,
+          appDeepLink,
+          androidIntentUrl,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Lỗi tạo link chia sẻ bài hát' });
+    }
+  });
+
+  publicRouter.get('/songs/:id', async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const [resolved, artists] = await Promise.all([
+        findSongOrAlbumTrack(req.params.id, req.userContext),
+        getAllPublicArtists(),
+      ]);
+      if (!resolved) {
+        res.status(404).json({ success: false, error: 'Không tìm thấy bài hát.' });
+        return;
+      }
+      const found = resolved.song;
       const artistMap = buildArtistLookup(artists);
       const streamUrls = buildStreamUrlsForSong(req, found, req.userContext?.uid);
       res.json({
         success: true,
         authenticated: Boolean(req.userContext),
+        isAlbumTrack: resolved.isAlbumTrack,
         data: {
           ...found,
           ...resolveArtistsMeta(found.artists, artistMap),
@@ -3855,15 +4197,15 @@ async function startServer() {
 
   publicRouter.get('/songs/:id/stream', async (req: AuthenticatedApiRequest, res: Response) => {
     try {
-      const [songs, artists] = await Promise.all([
-        getAllSongsForUser(req.userContext),
+      const [resolved, artists] = await Promise.all([
+        findSongOrAlbumTrack(req.params.id, req.userContext),
         getAllPublicArtists(),
       ]);
-      const found = songs.find((s) => s.id === req.params.id);
-      if (!found) {
+      if (!resolved) {
         res.status(404).json({ success: false, error: 'Không tìm thấy bài hát.' });
         return;
       }
+      const found = resolved.song;
 
       const artistMap = buildArtistLookup(artists);
       const streamUrls = buildStreamUrlsForSong(req, found, req.userContext?.uid);
@@ -3872,6 +4214,9 @@ async function startServer() {
         authenticated: Boolean(req.userContext),
         data: {
           songId: found.id,
+          shareId: found.shareId,
+          shareUrl: found.shareUrl,
+          appDeepLink: found.appDeepLink,
           title: found.title,
           artists: found.artists,
           ...resolveArtistsMeta(found.artists, artistMap),
@@ -3899,8 +4244,8 @@ async function startServer() {
 
   publicRouter.get('/songs/:id/download', async (req: AuthenticatedApiRequest, res: Response) => {
     try {
-      const songs = await getAllSongsForUser(req.userContext);
-      const found = songs.find((s) => s.id === req.params.id);
+      const resolved = await findSongOrAlbumTrack(req.params.id, req.userContext);
+      const found = resolved?.song;
       if (!found) {
         res.status(404).json({ success: false, error: 'Không tìm thấy bài hát.' });
         return;
@@ -4059,7 +4404,12 @@ async function startServer() {
       const entries: Array<[string, RawSong]> = Array.isArray(allRaw.data)
         ? allRaw.data.map((s, idx): [string, RawSong] => [s?.id || `song-${idx + 1}`, s]).filter(([, s]) => Boolean(s))
         : Object.entries(allRaw.data);
-      const matched = entries.find(([k, v]) => k === songId || v?.id === songId);
+      const matched = entries.find(
+        ([k, v]) =>
+          k === songId ||
+          v?.id === songId ||
+          matchesSongPermalinkIdentifier({ id: v?.id || k, shareId: v?.shareId }, songId)
+      );
       if (matched) {
         return { id: matched[1]?.id || matched[0], raw: matched[1] };
       }
@@ -5215,9 +5565,12 @@ async function startServer() {
       const settings = await fetchCachedRtdb<Record<string, unknown>>('site_settings');
       res.json({
         success: true,
-        data: normalizeSiteSettingsResponse(settings) || {
-          siteName: '',
-          siteSlogan: '',
+        data: {
+          ...(normalizeSiteSettingsResponse(settings) || {
+            siteName: '',
+            siteSlogan: '',
+          }),
+          appDeepLinkConfig: extractAppDeepLinkConfig(settings),
         },
       });
     } catch (err: any) {
@@ -5238,6 +5591,192 @@ async function startServer() {
   });
 
   // -----------------------------------------------------------------
+  // ANDROID APP LINKS & iOS UNIVERSAL LINKS (.well-known)
+  // -----------------------------------------------------------------
+  app.get('/.well-known/assetlinks.json', async (_req: Request, res: Response) => {
+    try {
+      const settings = await fetchCachedRtdb<Record<string, unknown>>('site_settings', 10000);
+      const cfg = extractAppDeepLinkConfig(settings);
+      const pkg = cfg.androidPackageName || DEFAULT_ANDROID_PACKAGE;
+      const fingerprints = cfg.androidSha256
+        ? cfg.androidSha256
+            .split(/[\s,;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json([
+        {
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: pkg,
+            sha256_cert_fingerprints: fingerprints,
+          },
+        },
+      ]);
+    } catch {
+      res.status(200).json([]);
+    }
+  });
+
+  app.get(
+    ['/.well-known/apple-app-site-association', '/apple-app-site-association'],
+    async (_req: Request, res: Response) => {
+      try {
+        const settings = await fetchCachedRtdb<Record<string, unknown>>('site_settings', 10000);
+        const cfg = extractAppDeepLinkConfig(settings);
+        const details = cfg.iosBundleId
+          ? [
+              {
+                appID: cfg.iosBundleId,
+                paths: ['/*/*.html', '/bai-hat/*/*.html'],
+              },
+            ]
+          : [];
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.json({
+          applinks: {
+            apps: [],
+            details,
+          },
+        });
+      } catch {
+        res.status(200).json({ applinks: { apps: [], details: [] } });
+      }
+    }
+  );
+
+  // -----------------------------------------------------------------
+  // SONG PERMALINK SSR META & SMART MOBILE APP LAUNCHER
+  // -----------------------------------------------------------------
+  const RESERVED_PERMALINK_SLUGS = new Set([
+    'api',
+    'assets',
+    '.well-known',
+    'src',
+    'node_modules',
+    '@vite',
+    '@fs',
+    'public',
+    'dist',
+  ]);
+
+  async function renderPermalinkHtml(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+    viteServer?: { transformIndexHtml: (url: string, html: string) => Promise<string> }
+  ) {
+    try {
+      const slugParam = String(req.params.slug || '').trim().toLowerCase();
+      const codeParam = String(req.params.code || '').trim();
+      if (!slugParam || !codeParam || RESERVED_PERMALINK_SLUGS.has(slugParam)) {
+        next();
+        return;
+      }
+
+      const htmlPath = IS_PROD
+        ? path.resolve(process.cwd(), 'dist', 'index.html')
+        : path.resolve(process.cwd(), 'index.html');
+      if (!fs.existsSync(htmlPath)) {
+        next();
+        return;
+      }
+
+      const [resolved, settings] = await Promise.all([
+        findSongOrAlbumTrack(codeParam, undefined, slugParam).catch(() => null),
+        fetchCachedRtdb<Record<string, unknown>>('site_settings', 10000).catch(() => null),
+      ]);
+
+      let html = fs.readFileSync(htmlPath, 'utf-8');
+      const siteCfg = normalizeSiteSettingsResponse(settings) as Record<string, any> | null;
+      const siteName = String(siteCfg?.siteName || 'XuanKen Music').trim() || 'XuanKen Music';
+      const deepLinkCfg = extractAppDeepLinkConfig(settings);
+      const baseUrl = getRequestBaseUrl(req);
+
+      if (resolved?.song) {
+        const song = resolved.song;
+        const pageTitle = `${song.title} - ${song.artists} | ${siteName}`;
+        const pageDesc = `Nghe bài hát ${song.title} do ${song.artists} thể hiện trên ${siteName}.`;
+        const ogImage = song.coverImage || siteCfg?.logoUrl || OFFICIAL_LOGO_URL;
+        const canonicalUrl = `${baseUrl}${song.sharePath}`;
+        const appDeepLink = buildSongAppDeepLink(song, deepLinkCfg.appCustomScheme);
+        const androidIntentUrl = deepLinkCfg.androidPackageName
+          ? buildAndroidIntentUrl(song, {
+              customScheme: deepLinkCfg.appCustomScheme,
+              androidPackageName: deepLinkCfg.androidPackageName,
+              fallbackWebUrl: canonicalUrl,
+            })
+          : '';
+
+        html = html
+          .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(pageTitle)}</title>`)
+          .replace(
+            /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+            `<meta name="description" content="${escapeHtmlAttr(pageDesc)}" />`
+          )
+          .replace(
+            /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+            `<meta property="og:title" content="${escapeHtmlAttr(pageTitle)}" />`
+          )
+          .replace(
+            /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+            `<meta property="og:description" content="${escapeHtmlAttr(pageDesc)}" />`
+          );
+
+        const launcherPayload = JSON.stringify({
+          songId: song.id,
+          shareId: song.shareId,
+          slug: song.slug,
+          appDeepLink,
+          androidIntentUrl,
+          androidPackageName: deepLinkCfg.androidPackageName,
+          autoOpenMobileApp: deepLinkCfg.autoOpenMobileApp,
+        }).replace(/</g, '\\u003c');
+
+        const injectedHeadTags = [
+          `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+          `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
+          `<meta property="og:image" content="${escapeHtmlAttr(ogImage)}" />`,
+          `<meta name="twitter:title" content="${escapeHtmlAttr(pageTitle)}" />`,
+          `<meta name="twitter:description" content="${escapeHtmlAttr(pageDesc)}" />`,
+          `<meta name="twitter:image" content="${escapeHtmlAttr(ogImage)}" />`,
+          `<meta name="xuanken:song-id" content="${escapeHtmlAttr(song.id)}" />`,
+          `<meta name="xuanken:share-code" content="${escapeHtmlAttr(song.shareId)}" />`,
+          `<meta property="al:android:url" content="${escapeHtmlAttr(appDeepLink)}" />`,
+          ...(deepLinkCfg.androidPackageName
+            ? [
+                `<meta property="al:android:package" content="${escapeHtmlAttr(deepLinkCfg.androidPackageName)}" />`,
+                `<meta property="al:android:app_name" content="${escapeHtmlAttr(siteName)}" />`,
+              ]
+            : []),
+          `<meta property="al:ios:url" content="${escapeHtmlAttr(appDeepLink)}" />`,
+          ...(deepLinkCfg.iosBundleId
+            ? [
+                `<meta property="al:ios:app_store_id" content="${escapeHtmlAttr(deepLinkCfg.iosBundleId)}" />`,
+                `<meta property="al:ios:app_name" content="${escapeHtmlAttr(siteName)}" />`,
+              ]
+            : []),
+          `<script>(function(){try{var cfg=${launcherPayload};window.__XUANKEN_SHARED_SONG__=cfg;var ua=navigator.userAgent||'';var isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(ua);if(!isMobile)return;if(!cfg.autoOpenMobileApp||!cfg.androidIntentUrl)return;if(/[?&]web=1(?:&|$)/i.test(window.location.search))return;var isAndroid=/Android/i.test(ua);if(!isAndroid)return;var key='xk_app_try_'+(cfg.shareId||cfg.songId);if(window.sessionStorage&&sessionStorage.getItem(key))return;if(window.sessionStorage)sessionStorage.setItem(key,'1');window.location.replace(cfg.androidIntentUrl);}catch(e){}})();</script>`,
+        ].join('\n    ');
+
+        html = html.replace('</head>', `    ${injectedHeadTags}\n  </head>`);
+      }
+
+      if (viteServer) {
+        html = await viteServer.transformIndexHtml(req.originalUrl, html);
+      }
+
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+    } catch {
+      next();
+    }
+  }
+
+  // -----------------------------------------------------------------
   // FRONTEND: VITE MIDDLEWARE IN DEV / STATIC DIST IN PROD
   // -----------------------------------------------------------------
   if (!IS_PROD) {
@@ -5246,9 +5785,15 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.get(['/:slug/:code.html', '/bai-hat/:slug/:code.html'], (req, res, next) =>
+      renderPermalinkHtml(req, res, next, vite)
+    );
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
+    app.get(['/:slug/:code.html', '/bai-hat/:slug/:code.html'], (req, res, next) =>
+      renderPermalinkHtml(req, res, next)
+    );
     app.use(express.static(distPath));
     app.use((_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));

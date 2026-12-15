@@ -37,6 +37,11 @@ export interface Song {
   rankChangeValue?: number;
   isAlbumTrack?: boolean;
   albumId?: string;
+  shareId?: string;
+  slug?: string;
+  sharePath?: string;
+  shareUrl?: string;
+  appDeepLink?: string;
 }
 
 export interface AppUser {
@@ -137,6 +142,11 @@ export interface AlbumSong {
   lyrics?: LyricLine[];
   playCount?: number;
   createdAt?: string;
+  shareId?: string;
+  slug?: string;
+  sharePath?: string;
+  shareUrl?: string;
+  appDeepLink?: string;
 }
 
 export interface ExclusiveAlbum {
@@ -188,6 +198,11 @@ export interface SiteSettings {
   minListenDurationSeconds: number;
   dailyCheckInReward?: number;
   holidayCheckInBonus?: number;
+  appCustomScheme?: string;
+  androidPackageName?: string;
+  androidSha256?: string;
+  iosBundleId?: string;
+  autoOpenMobileApp?: boolean;
 }
 
 export interface DailyCheckInRecord {

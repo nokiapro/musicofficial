@@ -19,8 +19,10 @@ import {
   MoreVertical,
   FolderHeart,
   Shuffle,
+  X,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
+import { buildAndroidIntentUrl, buildSongAppDeepLink, buildSongPermalinkUrl } from '../../utils/songPermalink';
 import { MobileTopBar } from './MobileTopBar';
 import { MobileBottomNav } from './MobileBottomNav';
 import { MobileMiniPlayer } from './MobileMiniPlayer';
@@ -99,6 +101,8 @@ export const MobileAppLayout: React.FC = () => {
     playSongFromPool,
     isMobileFullPlayerOpen,
     selectedArtistName,
+    openedViaPermalinkSong,
+    dismissDeepLinkBanner,
   } = useMusic();
   const mobileMainRef = useRef<HTMLElement | null>(null);
 
@@ -1378,6 +1382,63 @@ export const MobileAppLayout: React.FC = () => {
 
         {/* Mobile App Header */}
         <MobileTopBar />
+
+        {/* Smart "Open in App" Banner when landing on Mobile via shared song permalink */}
+        {openedViaPermalinkSong && (
+          <div className="px-3 py-2 bg-gradient-to-r from-[#9b4de0]/30 via-[#6d28d9]/25 to-emerald-500/20 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="w-7 h-7 rounded-lg bg-[#9b4de0]/30 border border-white/15 flex items-center justify-center shrink-0 overflow-hidden">
+                {openedViaPermalinkSong.coverImage ? (
+                  <img
+                    src={openedViaPermalinkSong.coverImage}
+                    alt={openedViaPermalinkSong.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Smartphone className="w-3.5 h-3.5 text-purple-300" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-white truncate">
+                  {openedViaPermalinkSong.title}
+                </p>
+                <p className="text-[9px] text-white/65 truncate">
+                  Đã cài App? Mở nghe trực tiếp trên ứng dụng
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <a
+                href={
+                  typeof navigator !== 'undefined' &&
+                  /Android/i.test(navigator.userAgent || '') &&
+                  siteSettings?.androidPackageName
+                    ? buildAndroidIntentUrl(openedViaPermalinkSong, {
+                        customScheme: siteSettings.appCustomScheme,
+                        androidPackageName: siteSettings.androidPackageName,
+                        fallbackWebUrl: buildSongPermalinkUrl(
+                          typeof window !== 'undefined' ? window.location.origin : '',
+                          openedViaPermalinkSong
+                        ),
+                      })
+                    : buildSongAppDeepLink(openedViaPermalinkSong, siteSettings?.appCustomScheme)
+                }
+                className="px-2.5 py-1 rounded-lg bg-[#9b4de0] hover:bg-[#8539c9] text-white text-[10px] font-bold shadow transition-colors"
+              >
+                Mở App
+              </a>
+              <button
+                type="button"
+                onClick={dismissDeepLinkBanner}
+                className="p-1 rounded-lg hover:bg-white/10 text-white/60 hover:text-white transition-colors cursor-pointer"
+                title="Đóng"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Main Content Area */}
         <main ref={mobileMainRef} className="flex-1 min-h-0 flex flex-col ambient-page-glow overflow-y-auto no-scrollbar">
