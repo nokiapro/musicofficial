@@ -11,6 +11,7 @@ import {
   BellOff,
   ArrowLeft,
   ArrowRight,
+  Snowflake,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ThemeId } from '../../types/music';
@@ -31,6 +32,8 @@ export const DesktopHeader: React.FC = () => {
     setSearchQuery,
     theme,
     setTheme,
+    isSnowEnabled,
+    setIsSnowEnabled,
     setIsThemeModalOpen,
     sleepTimerRemainingSeconds,
     setSleepTimer,
@@ -507,6 +510,25 @@ export const DesktopHeader: React.FC = () => {
                     );
                   })}
                 </div>
+              </div>
+
+              {/* 4. Hiệu ứng tuyết rơi & băng giá */}
+              <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-white/80 flex items-center gap-1.5">
+                  <Snowflake className="w-3.5 h-3.5 text-sky-300" />
+                  <span>Tuyết rơi & băng giá</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsSnowEnabled(!isSnowEnabled)}
+                  className={`px-3 py-1 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                    isSnowEnabled
+                      ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
+                      : 'bg-white/5 hover:bg-white/10 text-white/60 border border-white/10'
+                  }`}
+                >
+                  {isSnowEnabled ? 'Đang bật' : 'Đã tắt'}
+                </button>
               </div>
             </div>
           )}

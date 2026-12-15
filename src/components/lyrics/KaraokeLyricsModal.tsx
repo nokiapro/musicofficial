@@ -17,6 +17,8 @@ import { SoundWaveIcon } from '../common/SoundWaveIcon';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAnimatedData } from '../../hooks/useAnimatedPresence';
 import { WavyProgressBar } from '../common/WavyProgressBar';
+import { SnowfallOverlay } from '../common/SnowfallOverlay';
+import { PlayerIceOverlay } from '../common/PlayerIceOverlay';
 
 export const KaraokeLyricsModal: React.FC = () => {
   const {
@@ -35,6 +37,7 @@ export const KaraokeLyricsModal: React.FC = () => {
     isLyricsOpen,
     setIsLyricsOpen,
     theme,
+    effectiveIsMobile,
   } = useMusic();
 
   // Scrubber dragging state matching Screenshot 1
@@ -143,11 +146,13 @@ export const KaraokeLyricsModal: React.FC = () => {
   return (
     <div
       data-theme={theme}
+      data-snow-modal-active="true"
       style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}
       className={`fixed inset-0 z-50 flex flex-col overflow-hidden font-['Roboto_Condensed'] select-none transition-colors ${
         isClosing ? 'animate-out slide-out-to-bottom' : 'animate-in slide-in-from-bottom'
       }`}
     >
+      <SnowfallOverlay contained stopSelector="[data-snow-stop='modal-player']" className="z-[25]" />
       {/* Top Header - Badge 'Lời bài hát' removed as requested in earlier item */}
       <header className="relative z-10 flex items-center justify-between px-6 py-4 border-b border-[var(--border-color)] backdrop-blur-md bg-black/25 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -265,8 +270,12 @@ export const KaraokeLyricsModal: React.FC = () => {
       </main>
 
       {/* Player controls and Scrubber matching Screenshot 1 (image_3ee1aba5.png) */}
-      <footer className="relative z-10 px-6 py-4 border-t border-[var(--border-color)] bg-black/55 backdrop-blur-md flex flex-col items-center justify-center gap-3 shrink-0">
-        <div className="max-w-2xl mx-auto w-full flex flex-col items-center gap-3.5">
+      <footer
+        data-snow-stop="modal-player"
+        className="relative z-10 px-6 py-4 border-t border-sky-100/20 bg-black/55 backdrop-blur-md flex flex-col items-center justify-center gap-3 shrink-0"
+      >
+        <PlayerIceOverlay variant={effectiveIsMobile ? 'mobile' : 'pc'} />
+        <div className="relative z-10 max-w-2xl mx-auto w-full flex flex-col items-center gap-3.5">
           {/* Top Row: Shuffle - Prev - Play/Pause (Vibrant Circle) - Next - Repeat */}
           <div className="flex items-center justify-center gap-6 sm:gap-8">
             {/* 1. Shuffle */}

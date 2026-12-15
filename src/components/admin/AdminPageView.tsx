@@ -44,6 +44,7 @@ import { AdminCuratedAlbumsTab } from './AdminCuratedAlbumsTab';
 import { AdminArtistBiosTab } from './AdminArtistBiosTab';
 import { AdminApiKeysTab } from './AdminApiKeysTab';
 import { AdminAudioLinksModal } from './AdminAudioLinksModal';
+import { AdminBatchDurationModal } from './AdminBatchDurationModal';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
@@ -218,6 +219,7 @@ export const AdminPageView: React.FC = () => {
   // Song Add/Edit Modal State
   const [isSongModalOpen, setIsSongModalOpen] = useState(false);
   const [isAudioLinksModalOpen, setIsAudioLinksModalOpen] = useState(false);
+  const [isBatchDurationModalOpen, setIsBatchDurationModalOpen] = useState(false);
   const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [editingSongId, setEditingSongId] = useState<string | null>(null);
@@ -974,6 +976,17 @@ export const AdminPageView: React.FC = () => {
               >
                 <Wrench className="w-3.5 h-3.5" />
                 <span className="truncate">Kiểm Tra Link Nhạc</span>
+              </button>
+
+              {/* Batch Duration Scan Button */}
+              <button
+                type="button"
+                onClick={() => setIsBatchDurationModalOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-cyan-600/90 hover:bg-cyan-500 text-white text-xs font-bold shadow-md transition-transform active:scale-95 cursor-pointer"
+                title="Rà và cập nhật thời lượng thực tế hàng loạt cho các bài hát"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span className="truncate">Rà Thời Lượng</span>
               </button>
 
               {/* Add New Song Button */}
@@ -3245,6 +3258,12 @@ service firebase.storage {
         isOpen={isAudioLinksModalOpen}
         onClose={() => setIsAudioLinksModalOpen(false)}
         onEditSong={handleOpenEditModal}
+      />
+
+      <AdminBatchDurationModal
+        isOpen={isBatchDurationModalOpen}
+        onClose={() => setIsBatchDurationModalOpen(false)}
+        defaultScope="songs"
       />
     </div>
   );

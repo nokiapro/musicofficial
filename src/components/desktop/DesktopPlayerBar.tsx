@@ -16,6 +16,7 @@ import {
 import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from '../common/ArtistNames';
 import { WavyProgressBar } from '../common/WavyProgressBar';
+import { PlayerIceOverlay } from '../common/PlayerIceOverlay';
 
 export const DesktopPlayerBar: React.FC = () => {
   const {
@@ -134,14 +135,17 @@ export const DesktopPlayerBar: React.FC = () => {
 
   return (
     <footer
-      className="h-24 px-6 border-t glass-bar text-white grid grid-cols-[280px_1fr_280px] xl:grid-cols-[320px_1fr_320px] items-center select-none z-30 sticky bottom-0 transition-colors duration-200"
+      data-snow-stop="player"
+      className="h-24 px-6 border-t glass-bar text-white grid grid-cols-[280px_1fr_280px] xl:grid-cols-[320px_1fr_320px] items-center select-none z-30 sticky bottom-0 transition-colors duration-200 relative"
       style={{
         backgroundColor: 'color-mix(in srgb, var(--bg-player) 86%, transparent)',
-        borderColor: 'rgba(255, 255, 255, 0.08)',
+        borderColor: 'rgba(224, 242, 254, 0.22)',
       }}
     >
+      <PlayerIceOverlay variant="pc" />
+
       {/* Left: Song Info + Static Cover (No Rotation) with Ambient Aura */}
-      <div className="flex items-center gap-3.5 w-full min-w-0 pr-2">
+      <div className="relative z-10 flex items-center gap-3.5 w-full min-w-0 pr-2">
         <div className="relative shrink-0">
           {isPlaying && currentSong && (
             <div
@@ -206,7 +210,7 @@ export const DesktopPlayerBar: React.FC = () => {
       </div>
 
       {/* Center: Playback Controls & Scrubber with glass-track and glass-fill */}
-      <div className="w-full max-w-2xl px-4 mx-auto flex flex-col items-center gap-1.5">
+      <div className="relative z-10 w-full max-w-2xl px-4 mx-auto flex flex-col items-center gap-1.5">
         <div className="flex items-center gap-5">
           <button
             onClick={toggleShuffle}
@@ -291,7 +295,7 @@ export const DesktopPlayerBar: React.FC = () => {
       </div>
 
       {/* Right: Microphone icon, Volume with glass-track & glass-fill, Queue Drawer */}
-      <div className="flex items-center justify-end gap-2.5 w-full shrink-0">
+      <div className="relative z-10 flex items-center justify-end gap-2.5 w-full shrink-0">
         <button
           onClick={() => setIsLyricsOpen(true)}
           className="p-2.5 rounded-full hover:bg-white/[0.08] text-white/70 hover:text-[var(--color-accent)] transition-colors cursor-pointer"

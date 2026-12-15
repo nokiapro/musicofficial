@@ -33,6 +33,7 @@ import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPre
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
 import { ArtistNames } from '../common/ArtistNames';
+import { AdminBatchDurationModal } from './AdminBatchDurationModal';
 
 export const AdminCuratedAlbumsTab: React.FC = () => {
   const {
@@ -55,6 +56,7 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
   } = useMusic();
 
   const [activeAlbumId, setActiveAlbumId] = useState<string | null>(null);
+  const [isBatchDurationModalOpen, setIsBatchDurationModalOpen] = useState(false);
 
   // Album Modal State (Tạo / Sửa Album)
   const [isAlbumModalOpen, setIsAlbumModalOpen] = useState(false);
@@ -545,7 +547,17 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
               </div>
             </div>
 
-            <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+            <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setIsBatchDurationModalOpen(true)}
+                className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl bg-cyan-600/90 hover:bg-cyan-500 text-white text-xs font-bold shadow-md transition-transform active:scale-95 cursor-pointer"
+                title="Rà và cập nhật thời lượng thực tế hàng loạt cho các bài trong Album"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>Rà Thời Lượng</span>
+              </button>
+
               <button
                 onClick={() => handleOpenEditAlbum(activeAlbum)}
                 className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer"
@@ -804,6 +816,17 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                 <span className="truncate">{isSyncing ? 'Đang đồng bộ...' : 'Đồng Bộ Firebase'}</span>
+              </button>
+
+              {/* Batch Duration Scan Button */}
+              <button
+                type="button"
+                onClick={() => setIsBatchDurationModalOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-cyan-600/90 hover:bg-cyan-500 text-white text-xs font-bold shadow-md transition-transform active:scale-95 cursor-pointer"
+                title="Rà và cập nhật thời lượng thực tế hàng loạt cho tất cả Album Nhạc Hay"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span className="truncate">Rà Thời Lượng</span>
               </button>
 
               {/* Seed Sample Albums button */}
@@ -1627,6 +1650,12 @@ export const AdminCuratedAlbumsTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      <AdminBatchDurationModal
+        isOpen={isBatchDurationModalOpen}
+        onClose={() => setIsBatchDurationModalOpen(false)}
+        defaultScope="albums"
+      />
     </div>
   );
 };

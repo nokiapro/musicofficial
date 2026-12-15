@@ -30,6 +30,7 @@ import { SoundWaveIcon } from '../common/SoundWaveIcon';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { WavyProgressBar } from '../common/WavyProgressBar';
 import { MarqueeText } from '../common/MarqueeText';
+import { SnowfallOverlay } from '../common/SnowfallOverlay';
 
 export const MobileFullPlayerModal: React.FC = () => {
   const {
@@ -241,6 +242,7 @@ export const MobileFullPlayerModal: React.FC = () => {
     <>
       <div
         data-theme={theme}
+        data-snow-modal-active="true"
         style={{
           background: 'linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-primary) 55%, var(--bg-sidebar) 100%)',
           color: 'var(--text-primary)',
@@ -249,6 +251,7 @@ export const MobileFullPlayerModal: React.FC = () => {
           isClosingPlayer ? 'animate-out slide-out-to-bottom' : 'animate-in slide-in-from-bottom'
         }`}
       >
+        <SnowfallOverlay contained stopSelector="" className="z-[25]" />
         {/* Subtle blurred cover atmospheric layer + theme ambient glow */}
         {currentSong.coverImage && (
           <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden opacity-20">

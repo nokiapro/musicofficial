@@ -3,6 +3,7 @@ import { Play, Pause, SkipForward, Heart } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from '../common/ArtistNames';
 import { MarqueeText } from '../common/MarqueeText';
+import { PlayerIceOverlay } from '../common/PlayerIceOverlay';
 
 export const MobileMiniPlayer: React.FC = () => {
   const {
@@ -27,16 +28,19 @@ export const MobileMiniPlayer: React.FC = () => {
 
   return (
     <div
+      data-snow-stop="player"
       onClick={() => setIsMobileFullPlayerOpen(true)}
       className="fixed left-0 right-0 z-30 glass-bar border-t px-3.5 py-2 cursor-pointer select-none max-w-md mx-auto transition-colors duration-200"
       style={{
         backgroundColor: 'color-mix(in srgb, var(--bg-surface) 84%, transparent)',
-        borderColor: 'rgba(255, 255, 255, 0.1)',
+        borderColor: 'rgba(224, 242, 254, 0.24)',
         bottom: 'calc(3.5rem + env(safe-area-inset-bottom, 0px))',
       }}
     >
+      <PlayerIceOverlay variant="mobile" />
+
       {/* Bottom thin progress bar with accent gradient glow */}
-      <div className="absolute bottom-0 left-0 right-0 h-0.5 sm:h-1 bg-white/10 overflow-hidden">
+      <div className="absolute bottom-0 left-0 right-0 h-0.5 sm:h-1 bg-white/10 overflow-hidden z-20">
         <div
           className="h-full rounded-full glass-fill transition-[width] duration-300 ease-out"
           style={{ width: `${progressPercent}%` }}
@@ -50,7 +54,7 @@ export const MobileMiniPlayer: React.FC = () => {
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-3">
+      <div className="relative z-10 flex items-center justify-between gap-3">
         {/* Left: Circular Avatar Cover with gentle spin */}
         <div className="flex items-center gap-3 truncate flex-1 min-w-0">
           <div className="relative flex items-center shrink-0">

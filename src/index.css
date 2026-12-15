@@ -335,9 +335,30 @@ h1, h2, h3, .font-display {
   .animate-soundwave-3,
   .animate-soundwave-4,
   .wavy-progress-svg,
-  .marquee-loop-track {
+  .marquee-loop-track,
+  .ice-sheen-sweep {
     animation: none !important;
   }
+}
+
+/* Subtle frozen glass sheen sweep for cracked ice player effect */
+@keyframes iceSheenSweep {
+  0%, 74% {
+    transform: translateX(-110%);
+    opacity: 0;
+  }
+  82% {
+    opacity: 0.9;
+  }
+  94%, 100% {
+    transform: translateX(310%);
+    opacity: 0;
+  }
+}
+
+.ice-sheen-sweep {
+  animation: iceSheenSweep 11s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 /* Vinyl Spin Animations (gentle, slow rotation) */

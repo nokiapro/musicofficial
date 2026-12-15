@@ -896,6 +896,62 @@ export const MusicService = {
     };
   },
 
+  // Batch update only duration for multiple songs safely (never overwrites protected song_masters)
+  async updateSongsDurationBatch(
+    updates: Array<{ id: string; duration: number }>
+  ): Promise<{ success: boolean; rtdb: boolean; firestore: boolean; error?: string }> {
+    const validUpdates = (updates || [])
+      .filter((u) => typeof u?.id === 'string' && u.id.trim() && typeof u?.duration === 'number' && isFinite(u.duration) && u.duration > 0)
+      .map((u) => ({ id: u.id.trim(), duration: Math.round(u.duration) }));
+
+    if (validUpdates.length === 0) {
+      return { success: true, rtdb: true, firestore: true };
+    }
+
+    let rtdbSuccess = false;
+    let firestoreSuccess = false;
+    let rtdbError = '';
+    let fsError = '';
+
+    try {
+      const rtdbPatch: Record<string, any> = {};
+      validUpdates.forEach(({ id, duration }) => {
+        rtdbPatch[`songs/${id}/duration`] = duration;
+      });
+      await update(ref(rtdb), rtdbPatch);
+      rtdbSuccess = true;
+    } catch (err: any) {
+      rtdbError = err?.message || String(err);
+      console.warn('Firebase RTDB bulk duration update warning:', err);
+    }
+
+    try {
+      const { db, doc, setDoc } = await getLazyFirestore();
+      for (let i = 0; i < validUpdates.length; i += 25) {
+        const chunk = validUpdates.slice(i, i + 25);
+        const results = await Promise.allSettled(
+          chunk.map(({ id, duration }) =>
+            setDoc(doc(db, 'songs', id), sanitizeForFirestore({ duration }), { merge: true })
+          )
+        );
+        if (results.some((r) => r.status === 'fulfilled')) {
+          firestoreSuccess = true;
+        }
+      }
+    } catch (err: any) {
+      fsError = err?.message || String(err);
+      console.warn('Firestore bulk duration update warning:', err);
+    }
+
+    const overallSuccess = rtdbSuccess || firestoreSuccess;
+    return {
+      success: overallSuccess,
+      rtdb: rtdbSuccess,
+      firestore: firestoreSuccess,
+      error: overallSuccess ? undefined : (rtdbError || fsError || 'PERMISSION_DENIED'),
+    };
+  },
+
   // Delete song from RTDB and Firestore
   async deleteSong(songId: string): Promise<boolean> {
     try {

@@ -45,6 +45,8 @@ interface MusicContextType {
   likedAlbumIds: string[];
   purchasedSongIds: string[];
   theme: ThemeId;
+  isSnowEnabled: boolean;
+  setIsSnowEnabled: (enabled: boolean) => void;
   activeDesktopTab: ActiveDesktopTab;
   canGoBack: boolean;
   canGoForward: boolean;
@@ -130,6 +132,10 @@ interface MusicContextType {
   // Admin CRUD for Songs & Members
   addNewSong: (song: Song) => Promise<{ success: boolean; rtdb?: boolean; firestore?: boolean; error?: string }>;
   editSong: (song: Song) => Promise<{ success: boolean; rtdb?: boolean; firestore?: boolean; error?: string }>;
+  batchUpdateSongsDuration: (
+    songUpdates: Array<{ id: string; duration: number }>,
+    albumTrackUpdates: Array<{ albumId: string; songId: string; duration: number }>
+  ) => Promise<{ success: boolean; updatedSongs: number; updatedAlbumTracks: number; error?: string }>;
   removeSong: (songId: string) => Promise<{ success: boolean; error?: string }>;
   syncAllToFirebase: () => Promise<{ success: boolean; rtdb: boolean; firestore: boolean; error?: string; details: string }>;
   seedDefaultSongs: () => Promise<{ success: boolean; error?: string }>;
@@ -522,6 +528,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [userBalance, setUserBalance] = useState<number>(0);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(() => readCachedSiteSettings());
   const [theme, setThemeState] = useState<ThemeId>('purple');
+  const [isSnowEnabled, setIsSnowEnabledState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('xuanken_snow_enabled');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
   const [activeDesktopTab, setActiveDesktopTabState] = useState<ActiveDesktopTab>('discover');
   const [tabHistory, setTabHistory] = useState<ActiveDesktopTab[]>(['discover']);
   const [tabHistoryIndex, setTabHistoryIndex] = useState<number>(0);
@@ -3019,6 +3033,13 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {}
   }, [theme]);
 
+  const setIsSnowEnabled = (enabled: boolean) => {
+    setIsSnowEnabledState(enabled);
+    try {
+      localStorage.setItem('xuanken_snow_enabled', String(enabled));
+    } catch (e) {}
+  };
+
   const setSleepTimer = (minutes: number | null) => {
     if (minutes === null || minutes <= 0) {
       sleepTimerEndAtRef.current = null;
@@ -3383,6 +3404,107 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const result = await MusicService.upsertSong(updatedSong);
     await ensureArtistsFromStrings(updatedSong.artists, updatedSong.coverImage);
     return result;
+  };
+
+  const batchUpdateSongsDuration = async (
+    songUpdates: Array<{ id: string; duration: number }>,
+    albumTrackUpdates: Array<{ albumId: string; songId: string; duration: number }>
+  ): Promise<{ success: boolean; updatedSongs: number; updatedAlbumTracks: number; error?: string }> => {
+    const cleanSongUpdates = (songUpdates || []).filter(
+      (u) => u.id && typeof u.duration === 'number' && isFinite(u.duration) && u.duration > 0
+    );
+    const cleanAlbumUpdates = (albumTrackUpdates || []).filter(
+      (u) => u.albumId && u.songId && typeof u.duration === 'number' && isFinite(u.duration) && u.duration > 0
+    );
+
+    const songDurMap = new Map<string, number>();
+    cleanSongUpdates.forEach((u) => songDurMap.set(u.id, Math.round(u.duration)));
+
+    const albumTrackDurMap = new Map<string, number>();
+    cleanAlbumUpdates.forEach((u) =>
+      albumTrackDurMap.set(`${u.albumId}::${u.songId}`, Math.round(u.duration))
+    );
+
+    if (songDurMap.size > 0) {
+      const nextSongs = songsRef.current.map((s) =>
+        songDurMap.has(s.id) ? { ...s, duration: songDurMap.get(s.id)! } : s
+      );
+      songsRef.current = nextSongs;
+      setSongs(nextSongs);
+
+      setQueue((prev) =>
+        prev.map((q) => (songDurMap.has(q.id) ? { ...q, duration: songDurMap.get(q.id)! } : q))
+      );
+
+      setCurrentSong((prev) => {
+        if (!prev) return prev;
+        if (!prev.isAlbumTrack && songDurMap.has(prev.id)) {
+          return { ...prev, duration: songDurMap.get(prev.id)! };
+        }
+        return prev;
+      });
+    }
+
+    let nextAlbums = exclusiveAlbumsRef.current;
+    if (albumTrackDurMap.size > 0) {
+      nextAlbums = exclusiveAlbumsRef.current.map((alb) => {
+        const curSongs = Array.isArray(alb.songs) ? alb.songs : [];
+        let changed = false;
+        const mappedSongs = curSongs.map((trk) => {
+          const key = `${alb.id}::${trk.id}`;
+          if (albumTrackDurMap.has(key)) {
+            changed = true;
+            return { ...trk, duration: albumTrackDurMap.get(key)! };
+          }
+          return trk;
+        });
+        return changed ? { ...alb, songs: mappedSongs } : alb;
+      });
+      exclusiveAlbumsRef.current = nextAlbums;
+      setExclusiveAlbums(nextAlbums);
+
+      setSelectedAlbum((prev) => {
+        if (!prev) return null;
+        return nextAlbums.find((a) => a.id === prev.id) || prev;
+      });
+
+      setCurrentSong((prev) => {
+        if (!prev || !prev.isAlbumTrack || !prev.albumId) return prev;
+        const key = `${prev.albumId}::${prev.id}`;
+        if (albumTrackDurMap.has(key)) {
+          return { ...prev, duration: albumTrackDurMap.get(key)! };
+        }
+        return prev;
+      });
+    }
+
+    let overallSuccess = true;
+    let errorMsg: string | undefined;
+
+    if (songDurMap.size > 0) {
+      const res = await MusicService.updateSongsDurationBatch(
+        Array.from(songDurMap.entries()).map(([id, duration]) => ({ id, duration }))
+      );
+      if (!res.success) {
+        overallSuccess = false;
+        errorMsg = res.error;
+      }
+    }
+
+    if (albumTrackDurMap.size > 0) {
+      const albRes = await MusicService.saveExclusiveAlbums(nextAlbums);
+      if (!albRes.success) {
+        overallSuccess = false;
+        errorMsg = errorMsg || albRes.error;
+      }
+    }
+
+    return {
+      success: overallSuccess,
+      updatedSongs: songDurMap.size,
+      updatedAlbumTracks: albumTrackDurMap.size,
+      error: errorMsg,
+    };
   };
 
   const removeSong = async (songId: string) => {
@@ -4348,6 +4470,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         likedAlbumIds,
         purchasedSongIds,
         theme,
+        isSnowEnabled,
+        setIsSnowEnabled,
         activeDesktopTab,
         activeMobileTab,
         isLyricsOpen,
@@ -4491,6 +4615,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         moveSongBetweenAlbums,
         seedDefaultAlbums,
         syncExclusiveAlbumsToFirebase,
+        batchUpdateSongsDuration,
         playAlbumTrack,
         playCustomPool,
 

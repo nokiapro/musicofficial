@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Check, Palette, Moon, Sun } from 'lucide-react';
+import { X, Check, Palette, Moon, Sun, Snowflake } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { ThemeId } from '../../types/music';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
@@ -161,7 +161,7 @@ const LIGHT_THEMES: ThemeOption[] = [
 ];
 
 export const ThemeSelectorModal: React.FC = () => {
-  const { theme, setTheme, isThemeModalOpen, setIsThemeModalOpen } = useMusic();
+  const { theme, setTheme, isSnowEnabled, setIsSnowEnabled, isThemeModalOpen, setIsThemeModalOpen } = useMusic();
   const [activeCategory, setActiveCategory] = useState<'dark' | 'light'>('dark');
 
   const { shouldRender, isClosing } = useAnimatedPresence(isThemeModalOpen, 220);
@@ -318,10 +318,22 @@ export const ThemeSelectorModal: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div className="mt-4 pt-3 border-t border-[var(--border-color)] flex items-center justify-between shrink-0">
+        <div className="mt-4 pt-3 border-t border-[var(--border-color)] flex items-center justify-between gap-2 shrink-0">
           <span className="text-xs text-[var(--text-secondary)]">
             Chủ đề: <strong className="text-[var(--text-primary)] capitalize">{theme}</strong>
           </span>
+          <button
+            type="button"
+            onClick={() => setIsSnowEnabled(!isSnowEnabled)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+              isSnowEnabled
+                ? 'bg-sky-500/20 text-sky-200 border-sky-400/40'
+                : 'bg-white/5 text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Snowflake className="w-3.5 h-3.5 text-sky-300" />
+            <span>Tuyết rơi & băng: {isSnowEnabled ? 'Bật' : 'Tắt'}</span>
+          </button>
         </div>
       </div>
     </div>
