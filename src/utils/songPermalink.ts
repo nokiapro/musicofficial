@@ -127,18 +127,16 @@ export function buildAndroidIntentUrl(
   const code = getSongShareCode(song.id, song.shareId);
   const fallback = String(opts.fallbackWebUrl || '').trim();
 
-  if (!pkg) {
-    return buildSongAppDeepLink(song, scheme);
-  }
-
   let safeFallback = fallback;
   if (safeFallback && !/[?&]web=1(?:&|$)/i.test(safeFallback)) {
     safeFallback += safeFallback.includes('?') ? '&web=1' : '?web=1';
   }
 
+  const pkgSegment = pkg ? `package=${encodeURIComponent(pkg)};` : '';
+
   return (
     `intent://song/${encodeURIComponent(song.id)}?code=${encodeURIComponent(code)}&slug=${encodeURIComponent(slug)}` +
-    `#Intent;scheme=${scheme};package=${encodeURIComponent(pkg)};` +
+    `#Intent;scheme=${scheme};${pkgSegment}` +
     (safeFallback ? `S.browser_fallback_url=${encodeURIComponent(safeFallback)};` : '') +
     `end`
   );

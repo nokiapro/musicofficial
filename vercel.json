@@ -1,0 +1,50 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.ts": {
+      "includeFiles": "dist/index.html"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/((?!index$).*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/.well-known/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/apple-app-site-association",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/bai-hat/:slug/:code.html",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/:slug/:code.html",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!assets/|api/|\\.well-known/|favicon|manifest|sw\\.js|workbox|.*\\.[a-zA-Z0-9]+$).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json; charset=utf-8" }
+      ]
+    },
+    {
+      "source": "/.well-known/apple-app-site-association",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json; charset=utf-8" }
+      ]
+    }
+  ]
+}

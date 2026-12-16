@@ -29,6 +29,7 @@ import {
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
+const IS_VERCEL = process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
 
 const FIREBASE_API_KEY =
   process.env.FIREBASE_API_KEY || 'AIzaSyCELRyno2Oa7j-ZaPL9A-kRLnsqGv9bqbc';
@@ -41,7 +42,9 @@ const PRIMARY_ADMIN_EMAILS = [
   'phamthikimthanh.qy@gmail.com',
 ];
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = IS_VERCEL
+  ? '/tmp/xuanken-data'
+  : path.resolve(process.cwd(), 'data');
 const KEYS_FILE = path.join(DATA_DIR, 'api-keys.json');
 
 interface ApiKeyRecord {
@@ -1790,7 +1793,58 @@ async function requireAdminAuth(
 // =====================================================================
 // SERVER BOOTSTRAP
 // =====================================================================
-async function startServer() {
+export interface CreateServerAppOptions {
+  viteServer?: { transformIndexHtml: (url: string, html: string) => Promise<string> };
+}
+
+let cachedProdIndexHtml: string | null = null;
+
+async function loadBaseIndexHtml(baseUrl: string): Promise<string | null> {
+  if (!IS_PROD) {
+    const devPath = path.resolve(process.cwd(), 'index.html');
+    return fs.existsSync(devPath) ? fs.readFileSync(devPath, 'utf-8') : null;
+  }
+
+  const prodCandidates = [
+    path.resolve(process.cwd(), 'dist', 'index.html'),
+    path.resolve(import.meta.dirname, 'dist', 'index.html'),
+  ];
+  for (const candidate of prodCandidates) {
+    if (fs.existsSync(candidate)) {
+      return fs.readFileSync(candidate, 'utf-8');
+    }
+  }
+
+  if (cachedProdIndexHtml) {
+    return cachedProdIndexHtml;
+  }
+
+  if (baseUrl) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(`${baseUrl}/index.html`, {
+        signal: controller.signal,
+        headers: { Accept: 'text/html' },
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const fetched = await res.text();
+        if (fetched && fetched.includes('<div id="root"')) {
+          cachedProdIndexHtml = fetched;
+          return fetched;
+        }
+      }
+    } catch {
+      // Ignore network fallback failure
+    }
+  }
+
+  const rootFallback = path.resolve(process.cwd(), 'index.html');
+  return fs.existsSync(rootFallback) ? fs.readFileSync(rootFallback, 'utf-8') : null;
+}
+
+export async function createServerApp(options?: CreateServerAppOptions) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
@@ -5678,10 +5732,9 @@ async function startServer() {
         return;
       }
 
-      const htmlPath = IS_PROD
-        ? path.resolve(process.cwd(), 'dist', 'index.html')
-        : path.resolve(process.cwd(), 'index.html');
-      if (!fs.existsSync(htmlPath)) {
+      const baseUrl = getRequestBaseUrl(req);
+      let html = await loadBaseIndexHtml(baseUrl);
+      if (!html) {
         next();
         return;
       }
@@ -5691,11 +5744,9 @@ async function startServer() {
         fetchCachedRtdb<Record<string, unknown>>('site_settings', 10000).catch(() => null),
       ]);
 
-      let html = fs.readFileSync(htmlPath, 'utf-8');
       const siteCfg = normalizeSiteSettingsResponse(settings) as Record<string, any> | null;
       const siteName = String(siteCfg?.siteName || 'XuanKen Music').trim() || 'XuanKen Music';
       const deepLinkCfg = extractAppDeepLinkConfig(settings);
-      const baseUrl = getRequestBaseUrl(req);
 
       if (resolved?.song) {
         const song = resolved.song;
@@ -5704,13 +5755,11 @@ async function startServer() {
         const ogImage = song.coverImage || siteCfg?.logoUrl || OFFICIAL_LOGO_URL;
         const canonicalUrl = `${baseUrl}${song.sharePath}`;
         const appDeepLink = buildSongAppDeepLink(song, deepLinkCfg.appCustomScheme);
-        const androidIntentUrl = deepLinkCfg.androidPackageName
-          ? buildAndroidIntentUrl(song, {
-              customScheme: deepLinkCfg.appCustomScheme,
-              androidPackageName: deepLinkCfg.androidPackageName,
-              fallbackWebUrl: canonicalUrl,
-            })
-          : '';
+        const androidIntentUrl = buildAndroidIntentUrl(song, {
+          customScheme: deepLinkCfg.appCustomScheme,
+          androidPackageName: deepLinkCfg.androidPackageName,
+          fallbackWebUrl: canonicalUrl,
+        });
 
         html = html
           .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(pageTitle)}</title>`)
@@ -5760,7 +5809,7 @@ async function startServer() {
                 `<meta property="al:ios:app_name" content="${escapeHtmlAttr(siteName)}" />`,
               ]
             : []),
-          `<script>(function(){try{var cfg=${launcherPayload};window.__XUANKEN_SHARED_SONG__=cfg;var ua=navigator.userAgent||'';var isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(ua);if(!isMobile)return;if(!cfg.autoOpenMobileApp||!cfg.androidIntentUrl)return;if(/[?&]web=1(?:&|$)/i.test(window.location.search))return;var isAndroid=/Android/i.test(ua);if(!isAndroid)return;var key='xk_app_try_'+(cfg.shareId||cfg.songId);if(window.sessionStorage&&sessionStorage.getItem(key))return;if(window.sessionStorage)sessionStorage.setItem(key,'1');window.location.replace(cfg.androidIntentUrl);}catch(e){}})();</script>`,
+          `<script>(function(){try{var cfg=${launcherPayload};window.__XUANKEN_SHARED_SONG__=cfg;var ua=navigator.userAgent||'';var isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(ua);if(!isMobile)return;if(!cfg.autoOpenMobileApp||!cfg.androidIntentUrl||!cfg.androidPackageName)return;if(/[?&]web=1(?:&|$)/i.test(window.location.search))return;var isAndroid=/Android/i.test(ua);if(!isAndroid)return;var key='xk_app_try_'+(cfg.shareId||cfg.songId);if(window.sessionStorage&&sessionStorage.getItem(key))return;if(window.sessionStorage)sessionStorage.setItem(key,'1');window.location.replace(cfg.androidIntentUrl);}catch(e){}})();</script>`,
         ].join('\n    ');
 
         html = html.replace('</head>', `    ${injectedHeadTags}\n  </head>`);
@@ -5776,36 +5825,56 @@ async function startServer() {
     }
   }
 
-  // -----------------------------------------------------------------
-  // FRONTEND: VITE MIDDLEWARE IN DEV / STATIC DIST IN PROD
-  // -----------------------------------------------------------------
+  app.get(['/:slug/:code.html', '/bai-hat/:slug/:code.html'], (req, res, next) =>
+    renderPermalinkHtml(req, res, next, options?.viteServer)
+  );
+
+  if (IS_VERCEL) {
+    app.use(async (req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/.well-known')) {
+        next();
+        return;
+      }
+      const html = await loadBaseIndexHtml(getRequestBaseUrl(req));
+      if (!html) {
+        next();
+        return;
+      }
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+    });
+  }
+
+  return app;
+}
+
+export async function startServer() {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
-    app.get(['/:slug/:code.html', '/bai-hat/:slug/:code.html'], (req, res, next) =>
-      renderPermalinkHtml(req, res, next, vite)
-    );
+    const app = await createServerApp({ viteServer: vite });
     app.use(vite.middlewares);
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server running on http://0.0.0.0:${PORT} (development)`);
+    });
   } else {
+    const app = await createServerApp();
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.get(['/:slug/:code.html', '/bai-hat/:slug/:code.html'], (req, res, next) =>
-      renderPermalinkHtml(req, res, next)
-    );
     app.use(express.static(distPath));
     app.use((_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server running on http://0.0.0.0:${PORT} (production)`);
+    });
   }
-
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'development'})`);
-  });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!IS_VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

@@ -1412,11 +1412,10 @@ export const MobileAppLayout: React.FC = () => {
               <a
                 href={
                   typeof navigator !== 'undefined' &&
-                  /Android/i.test(navigator.userAgent || '') &&
-                  siteSettings?.androidPackageName
+                  /Android/i.test(navigator.userAgent || '')
                     ? buildAndroidIntentUrl(openedViaPermalinkSong, {
-                        customScheme: siteSettings.appCustomScheme,
-                        androidPackageName: siteSettings.androidPackageName,
+                        customScheme: siteSettings?.appCustomScheme,
+                        androidPackageName: siteSettings?.androidPackageName,
                         fallbackWebUrl: buildSongPermalinkUrl(
                           typeof window !== 'undefined' ? window.location.origin : '',
                           openedViaPermalinkSong
