@@ -1,3 +1,5 @@
+import { isSongInScheduledFreeListen } from './freeListenUtils';
+
 export function normalizeAudioUrl(url?: unknown): string {
   if (typeof url !== 'string') return '';
   let trimmed = url.trim();
@@ -84,6 +86,11 @@ export function normalizeAudioFormat(val?: unknown): '128' | '320' {
 export interface AudioCandidateSongLike {
   id: string;
   audioFormat?: string;
+  isAlbumTrack?: boolean;
+  freeListenStartAt?: number | string | null;
+  freeListenEndAt?: number | string | null;
+  freeListenMp3_128Url?: string;
+  freeListenMp3Url?: string;
   demoUrl?: string;
   mp3_128Url?: string;
   mp3Url?: string;
@@ -104,9 +111,20 @@ export function buildAudioCandidateUrls(opts: {
   const { song, preferredFormat, hasFullAccess, masterOverride } = opts;
   if (!song) return [];
 
+  const scheduledFreeActive = isSongInScheduledFreeListen(song);
   const demo = normalizeAudioUrl(song.demoUrl);
-  const mp3128 = normalizeAudioUrl(masterOverride?.mp3_128Url || song.mp3_128Url);
-  const mp3320 = normalizeAudioUrl(masterOverride?.mp3Url || song.mp3Url || masterOverride?.wavUrl || song.wavUrl);
+  const mp3128 = normalizeAudioUrl(
+    masterOverride?.mp3_128Url ||
+      song.mp3_128Url ||
+      (scheduledFreeActive ? song.freeListenMp3_128Url : '')
+  );
+  const mp3320 = normalizeAudioUrl(
+    masterOverride?.mp3Url ||
+      song.mp3Url ||
+      masterOverride?.wavUrl ||
+      song.wavUrl ||
+      (scheduledFreeActive ? song.freeListenMp3Url : '')
+  );
 
   const rawOrder: string[] = [];
 

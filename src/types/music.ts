@@ -29,6 +29,11 @@ export interface Song {
   isFree?: boolean;
   pricingType?: 'free' | 'paid';
   isPurchased?: boolean;
+  freeListenStartAt?: number | null;
+  freeListenEndAt?: number | null;
+  freeListenMp3_128Url?: string;
+  freeListenMp3Url?: string;
+  isScheduledFree?: boolean;
   demoUrl?: string; // Link nhạc demo 60 giây công khai
   mp3_128Url?: string; // Link nhạc MP3 128kbps bảo mật
   mp3Url?: string;  // Link nhạc MP3 320kbps bảo mật

@@ -35,6 +35,7 @@ import {
   AlertTriangle,
   Wrench,
   Coins,
+  CalendarClock,
 } from 'lucide-react';
 import { useMusic } from '../../context/MusicContext';
 import { Song, AppUser, AudioFormat } from '../../types/music';
@@ -47,12 +48,14 @@ import { AdminApiKeysTab } from './AdminApiKeysTab';
 import { AdminAudioLinksModal } from './AdminAudioLinksModal';
 import { AdminBatchDurationModal } from './AdminBatchDurationModal';
 import { AdminBatchPriceModal } from './AdminBatchPriceModal';
+import { AdminBatchFreeListenModal } from './AdminBatchFreeListenModal';
 import { useAnimatedData, useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
 import { ArtistNames } from '../common/ArtistNames';
 import { ARTIST_DEFAULT_COVER_URL, normalizeArtistKey, parseArtistNames } from '../../utils/artistUtils';
 import { normalizeAudioFormat, normalizeAudioUrl } from '../../utils/audioUrlUtils';
+import { formatRemainingFreeListen, getSongScheduleStatus } from '../../utils/freeListenUtils';
 
 export const AdminPageView: React.FC = () => {
   const {
@@ -223,6 +226,7 @@ export const AdminPageView: React.FC = () => {
   const [isAudioLinksModalOpen, setIsAudioLinksModalOpen] = useState(false);
   const [isBatchDurationModalOpen, setIsBatchDurationModalOpen] = useState(false);
   const [isBatchPriceModalOpen, setIsBatchPriceModalOpen] = useState(false);
+  const [isBatchFreeListenModalOpen, setIsBatchFreeListenModalOpen] = useState(false);
   const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [editingSongId, setEditingSongId] = useState<string | null>(null);
@@ -1003,6 +1007,17 @@ export const AdminPageView: React.FC = () => {
                 <span className="truncate">Sét Giá Hàng Loạt</span>
               </button>
 
+              {/* Batch Free-Listen Scheduler Button */}
+              <button
+                type="button"
+                onClick={() => setIsBatchFreeListenModalOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold shadow-md transition-transform active:scale-95 cursor-pointer"
+                title="Mở nghe full miễn phí có thời hạn (cho cả khách không đăng nhập)"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                <span className="truncate">Nghe Free Có Hạn</span>
+              </button>
+
               {/* Add New Song Button */}
               <button
                 onClick={handleOpenAddModal}
@@ -1258,15 +1273,35 @@ export const AdminPageView: React.FC = () => {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-center font-mono font-bold whitespace-nowrap">
-                            {(song.price ?? 0) <= 0 ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-extrabold font-sans">
-                                MIỄN PHÍ
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[11px] font-mono">
-                                {(song.price ?? 20000).toLocaleString('vi-VN')} đ
-                              </span>
-                            )}
+                            <div className="inline-flex flex-col items-center gap-1">
+                              {(song.price ?? 0) <= 0 ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-extrabold font-sans">
+                                  MIỄN PHÍ
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[11px] font-mono">
+                                  {(song.price ?? 20000).toLocaleString('vi-VN')} đ
+                                </span>
+                              )}
+                              {(() => {
+                                const st = getSongScheduleStatus(song);
+                                if (st === 'active' && song.freeListenEndAt) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 text-[9px] font-extrabold font-sans">
+                                      Mở Free · {formatRemainingFreeListen(Number(song.freeListenEndAt))}
+                                    </span>
+                                  );
+                                }
+                                if (st === 'upcoming') {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-400/40 text-[9px] font-bold font-sans">
+                                      Hẹn mở Free
+                                    </span>
+                                  );
+                                }
+                                return null;
+                              })()}
+                            </div>
                           </td>
                           <td className="py-3 px-4 text-center font-mono text-white/60">
                             {Math.floor(song.duration / 60)}:{(song.duration % 60).toString().padStart(2, '0')}
@@ -1678,12 +1713,20 @@ service cloud.firestore {
     }
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
+    function isInFreeListenWindow(songId) {
+      let songData = get(/databases/$(database)/documents/songs/$(songId)).data;
+      return songData.freeListenEndAt is number &&
+        request.time.toMillis() <= songData.freeListenEndAt &&
+        (!songData.keys().hasAny(['freeListenStartAt']) ||
+          !(songData.freeListenStartAt is number) ||
+          request.time.toMillis() >= songData.freeListenStartAt);
+    }
     function hasPurchasedSong(songId) {
-      return isSignedIn() && (
+      return isInFreeListenWindow(songId) || (isSignedIn() && (
         isAdmin() ||
         get(/databases/$(database)/documents/songs/$(songId)).data.price <= 0 ||
         songId in get(/databases/$(database)/documents/members/$(request.auth.uid)).data.purchasedSongIds
-      );
+      ));
     }
 
     match /admins/{adminId} {
@@ -1793,10 +1836,10 @@ service cloud.firestore {
                         ".write": "newData.isNumber() && (!data.exists() || newData.val() >= data.val())"
                       },
                       "mp3_128Url": {
-                        ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
+                        ".read": "(data.parent().child('freeListenEndAt').isNumber() && data.parent().child('freeListenEndAt').val() >= now && (!data.parent().child('freeListenStartAt').isNumber() || data.parent().child('freeListenStartAt').val() <= now)) || (auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists()))"
                       },
                       "mp3Url": {
-                        ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
+                        ".read": "(data.parent().child('freeListenEndAt').isNumber() && data.parent().child('freeListenEndAt').val() >= now && (!data.parent().child('freeListenStartAt').isNumber() || data.parent().child('freeListenStartAt').val() <= now)) || (auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists()))"
                       }
                     }
                   },
@@ -1804,7 +1847,7 @@ service cloud.firestore {
                     ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
                     ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
                     "$songId": {
-                      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || root.child('songs').child($songId).child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
+                      ".read": "(root.child('songs').child($songId).child('freeListenEndAt').isNumber() && root.child('songs').child($songId).child('freeListenEndAt').val() >= now && (!root.child('songs').child($songId).child('freeListenStartAt').isNumber() || root.child('songs').child($songId).child('freeListenStartAt').val() <= now)) || (auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || root.child('songs').child($songId).child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists()))"
                     }
                   },
                   user_purchases: {
@@ -3283,6 +3326,11 @@ service firebase.storage {
       <AdminBatchPriceModal
         isOpen={isBatchPriceModalOpen}
         onClose={() => setIsBatchPriceModalOpen(false)}
+      />
+
+      <AdminBatchFreeListenModal
+        isOpen={isBatchFreeListenModalOpen}
+        onClose={() => setIsBatchFreeListenModalOpen(false)}
       />
     </div>
   );

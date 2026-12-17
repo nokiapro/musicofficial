@@ -15,10 +15,10 @@
           ".write": "newData.isNumber() && newData.val() >= 0 && (!data.exists() ? newData.val() <= 1 : (newData.val() === data.val() + 1 || newData.val() === data.val() - 1 || newData.val() === 0))"
         },
         "mp3_128Url": {
-          ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
+          ".read": "(data.parent().child('freeListenEndAt').isNumber() && data.parent().child('freeListenEndAt').val() >= now && (!data.parent().child('freeListenStartAt').isNumber() || data.parent().child('freeListenStartAt').val() <= now)) || (auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists()))"
         },
         "mp3Url": {
-          ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
+          ".read": "(data.parent().child('freeListenEndAt').isNumber() && data.parent().child('freeListenEndAt').val() >= now && (!data.parent().child('freeListenStartAt').isNumber() || data.parent().child('freeListenStartAt').val() <= now)) || (auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || data.parent().child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists()))"
         }
       }
     },
@@ -26,7 +26,7 @@
       ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
       ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com'))",
       "$songId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || root.child('songs').child($songId).child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists())"
+        ".read": "(root.child('songs').child($songId).child('freeListenEndAt').isNumber() && root.child('songs').child($songId).child('freeListenEndAt').val() >= now && (!root.child('songs').child($songId).child('freeListenStartAt').isNumber() || root.child('songs').child($songId).child('freeListenStartAt').val() <= now)) || (auth != null && (root.child('admins').child(auth.uid).exists() || (auth.token.email === 'admin@xuanken.vn' || auth.token.email === 'phamthikimthanh.qy@gmail.com') || root.child('songs').child($songId).child('price').val() <= 0 || root.child('user_purchases').child(auth.uid).child($songId).exists()))"
       }
     },
     "user_purchases": {

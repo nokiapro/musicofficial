@@ -20,6 +20,7 @@ import { useMusic } from '../../context/MusicContext';
 import { Song } from '../../types/music';
 import { ArtistNames } from '../common/ArtistNames';
 import { useAutoScrollToSong } from '../../hooks/useAutoScrollToSong';
+import { formatRemainingFreeListen, isSongInScheduledFreeListen } from '../../utils/freeListenUtils';
 
 export const DesktopSongListView: React.FC = () => {
   const {
@@ -552,6 +553,18 @@ export const DesktopSongListView: React.FC = () => {
                             <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                             <span className="whitespace-nowrap">Đã mua</span>
                           </span>
+                        ) : isSongInScheduledFreeListen(song) ? (
+                          <button
+                            onClick={() => {
+                              setSongToBuy(song);
+                              setIsDemoLimitModalOpen(true);
+                            }}
+                            className="px-3 py-1 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 text-xs font-bold transition-all shadow-sm cursor-pointer inline-flex items-center justify-center gap-1.5 active:scale-95 whitespace-nowrap shrink-0"
+                            title={`Đang mở nghe thử full (${song.freeListenEndAt ? formatRemainingFreeListen(Number(song.freeListenEndAt)) : 'có thời hạn'}). Bấm để mua vĩnh viễn (${(song.price ?? 20000).toLocaleString('vi-VN')} đ)`}
+                          >
+                            <CheckCircle className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                            <span className="whitespace-nowrap">Nghe Free</span>
+                          </button>
                         ) : (
                           <button
                             onClick={() => {

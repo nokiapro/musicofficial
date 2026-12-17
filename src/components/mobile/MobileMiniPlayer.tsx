@@ -4,6 +4,7 @@ import { useMusic } from '../../context/MusicContext';
 import { ArtistNames } from '../common/ArtistNames';
 import { MarqueeText } from '../common/MarqueeText';
 import { PlayerIceOverlay } from '../common/PlayerIceOverlay';
+import { isSongInScheduledFreeListen } from '../../utils/freeListenUtils';
 
 export const MobileMiniPlayer: React.FC = () => {
   const {
@@ -23,7 +24,8 @@ export const MobileMiniPlayer: React.FC = () => {
 
   const isLiked = likedSongIds.includes(currentSong.id);
   const isFree = !currentSong.isAlbumTrack && (currentSong.price ?? 0) <= 0;
-  const hasFullAccess = isFree || isSongPurchased(currentSong.id);
+  const hasFullAccess =
+    isFree || isSongInScheduledFreeListen(currentSong) || isSongPurchased(currentSong.id);
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
 
   return (

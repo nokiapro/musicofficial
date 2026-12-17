@@ -123,9 +123,16 @@ export function useAutoScrollToSong<T extends { id: string }>({
         setPage(targetPage);
         if (timerRef.current !== null) window.clearTimeout(timerRef.current);
         timerRef.current = window.setTimeout(() => {
-          scrollToSongElement(containerRef.current, songId);
-          timerRef.current = null;
-        }, 90);
+          const scrolled = scrollToSongElement(containerRef.current, songId);
+          if (!scrolled) {
+            timerRef.current = window.setTimeout(() => {
+              scrollToSongElement(containerRef.current, songId);
+              timerRef.current = null;
+            }, 220);
+          } else {
+            timerRef.current = null;
+          }
+        }, 100);
         return;
       }
     } else {
@@ -134,8 +141,15 @@ export function useAutoScrollToSong<T extends { id: string }>({
 
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
-      scrollToSongElement(containerRef.current, songId);
-      timerRef.current = null;
-    }, 50);
+      const scrolled = scrollToSongElement(containerRef.current, songId);
+      if (!scrolled) {
+        timerRef.current = window.setTimeout(() => {
+          scrollToSongElement(containerRef.current, songId);
+          timerRef.current = null;
+        }, 220);
+      } else {
+        timerRef.current = null;
+      }
+    }, 60);
   }, [enabled, songId, viewKey, manualTrigger, effectiveCount, containerRef]);
 }

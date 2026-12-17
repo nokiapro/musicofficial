@@ -34,12 +34,21 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isInFreeListenWindow(songId) {
+      let songData = get(/databases/$(database)/documents/songs/$(songId)).data;
+      return songData.freeListenEndAt is number &&
+        request.time.toMillis() <= songData.freeListenEndAt &&
+        (!songData.keys().hasAny(['freeListenStartAt']) ||
+          !(songData.freeListenStartAt is number) ||
+          request.time.toMillis() >= songData.freeListenStartAt);
+    }
+
     function hasPurchasedSong(songId) {
-      return isSignedIn() && (
+      return isInFreeListenWindow(songId) || (isSignedIn() && (
         isAdmin() ||
         get(/databases/$(database)/documents/songs/$(songId)).data.price <= 0 ||
         songId in get(/databases/$(database)/documents/members/$(request.auth.uid)).data.purchasedSongIds
-      );
+      ));
     }
 
     // 1. ADMINS COLLECTION

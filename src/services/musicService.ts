@@ -2,6 +2,7 @@ import { ref, set, get, child, update, onValue, query as rtdbQuery, orderByChild
 import { rtdb, auth, getLazyFirestore } from './firebase';
 import { Song, AppUser, Playlist, Voucher, SiteSettings, ExclusiveAlbum, AlbumSong, ArtistBio, DailyCheckInState, DailyCheckInRecord, ArtistNewSongNotification, AudioFormat } from '../types/music';
 import { normalizeAudioUrl, normalizeAudioFormat } from '../utils/audioUrlUtils';
+import { isSongInScheduledFreeListen, normalizeTimestampMs } from '../utils/freeListenUtils';
 
 // Recursively strips all undefined properties from objects/arrays so Firebase never throws "value argument contains undefined"
 export function cleanForFirebase<T = any>(obj: any): T {
@@ -314,6 +315,14 @@ export function sanitizeSong(raw: any, idFallback: string): Song {
       ? Math.max(0, parsedPrice)
       : 20000;
 
+  const freeListenStartAt = normalizeTimestampMs(raw?.freeListenStartAt) || null;
+  const freeListenEndAt = normalizeTimestampMs(raw?.freeListenEndAt) || null;
+  const isScheduledFree = isSongInScheduledFreeListen({
+    isAlbumTrack: false,
+    freeListenStartAt,
+    freeListenEndAt,
+  });
+
   return {
     id: raw?.id || idFallback,
     stt: typeof raw?.stt === 'number' ? raw.stt : undefined,
@@ -324,6 +333,11 @@ export function sanitizeSong(raw: any, idFallback: string): Song {
     price: safePrice,
     isFree: safePrice <= 0,
     pricingType: safePrice <= 0 ? 'free' : 'paid',
+    freeListenStartAt,
+    freeListenEndAt,
+    isScheduledFree,
+    freeListenMp3_128Url: isScheduledFree ? normalizeAudioUrl(raw?.freeListenMp3_128Url) || '' : '',
+    freeListenMp3Url: isScheduledFree ? normalizeAudioUrl(raw?.freeListenMp3Url) || '' : '',
     audioFormat: normalizeAudioFormat(raw?.audioFormat),
     lyrics: Array.isArray(raw?.lyrics) ? raw.lyrics : [],
     lrcRaw: raw?.lrcRaw || '',
@@ -532,6 +546,22 @@ export const MusicService = {
     clean.pricingType = clean.price <= 0 ? 'free' : 'paid';
     clean.audioFormat = normalizeAudioFormat(clean.audioFormat);
     delete clean.wavUrl;
+    delete clean.isScheduledFree;
+
+    const endAt = normalizeTimestampMs(clean.freeListenEndAt);
+    const startAt = normalizeTimestampMs(clean.freeListenStartAt);
+    if (endAt && endAt > Date.now() && (!startAt || endAt >= startAt)) {
+      clean.freeListenStartAt = startAt || null;
+      clean.freeListenEndAt = endAt;
+      clean.freeListenMp3_128Url = normalizeAudioUrl(song.mp3_128Url || song.freeListenMp3_128Url) || '';
+      clean.freeListenMp3Url = normalizeAudioUrl(song.mp3Url || song.wavUrl || song.freeListenMp3Url) || '';
+    } else {
+      delete clean.freeListenStartAt;
+      delete clean.freeListenEndAt;
+      delete clean.freeListenMp3_128Url;
+      delete clean.freeListenMp3Url;
+    }
+
     if (clean.price > 0) {
       clean.mp3_128Url = '';
       clean.mp3Url = '';
@@ -1011,6 +1041,125 @@ export const MusicService = {
     } catch (err: any) {
       fsError = err?.message || String(err);
       console.warn('Firestore bulk price update warning:', err);
+    }
+
+    const overallSuccess = rtdbSuccess || firestoreSuccess;
+    return {
+      success: overallSuccess,
+      rtdb: rtdbSuccess,
+      firestore: firestoreSuccess,
+      error: overallSuccess ? undefined : (rtdbError || fsError || 'PERMISSION_DENIED'),
+    };
+  },
+
+  // Batch update scheduled free-listen window (`freeListenStartAt`, `freeListenEndAt`) + temporary guest stream links
+  async updateSongsFreeListenBatch(
+    updates: Array<{
+      id: string;
+      freeListenStartAt: number | null;
+      freeListenEndAt: number | null;
+      mp3_128Url?: string;
+      mp3Url?: string;
+    }>
+  ): Promise<{ success: boolean; rtdb: boolean; firestore: boolean; error?: string }> {
+    const validUpdates = (updates || []).filter((u) => typeof u?.id === 'string' && u.id.trim());
+    if (validUpdates.length === 0) {
+      return { success: true, rtdb: true, firestore: true };
+    }
+
+    // Ensure master URLs are hydrated for any song being scheduled so unauthenticated guests can listen
+    const hydratedUpdates = await Promise.all(
+      validUpdates.map(async (item) => {
+        const id = item.id.trim();
+        const startAt = normalizeTimestampMs(item.freeListenStartAt) || null;
+        const endAt = normalizeTimestampMs(item.freeListenEndAt) || null;
+        if (!endAt) {
+          return {
+            id,
+            freeListenStartAt: null,
+            freeListenEndAt: null,
+            freeListenMp3_128Url: null as string | null,
+            freeListenMp3Url: null as string | null,
+          };
+        }
+        let u128 = normalizeAudioUrl(item.mp3_128Url);
+        let u320 = normalizeAudioUrl(item.mp3Url);
+        if (!u128 || !u320) {
+          const master = await this.fetchSongMasterById(id);
+          if (master) {
+            if (!u128) u128 = normalizeAudioUrl(master.mp3_128Url);
+            if (!u320) u320 = normalizeAudioUrl(master.mp3Url);
+          }
+        }
+        return {
+          id,
+          freeListenStartAt: startAt,
+          freeListenEndAt: endAt,
+          freeListenMp3_128Url: u128 || '',
+          freeListenMp3Url: u320 || '',
+        };
+      })
+    );
+
+    let rtdbSuccess = false;
+    let firestoreSuccess = false;
+    let rtdbError = '';
+    let fsError = '';
+
+    try {
+      const rtdbPatch: Record<string, any> = {};
+      hydratedUpdates.forEach(
+        ({ id, freeListenStartAt, freeListenEndAt, freeListenMp3_128Url, freeListenMp3Url }) => {
+          rtdbPatch[`songs/${id}/freeListenStartAt`] = freeListenStartAt;
+          rtdbPatch[`songs/${id}/freeListenEndAt`] = freeListenEndAt;
+          rtdbPatch[`songs/${id}/freeListenMp3_128Url`] = freeListenMp3_128Url;
+          rtdbPatch[`songs/${id}/freeListenMp3Url`] = freeListenMp3Url;
+        }
+      );
+      await update(ref(rtdb), rtdbPatch);
+      rtdbSuccess = true;
+    } catch (err: any) {
+      rtdbError = err?.message || String(err);
+      console.warn('Firebase RTDB bulk free-listen update warning:', err);
+    }
+
+    try {
+      const { db, doc, setDoc, deleteField } = await getLazyFirestore();
+      for (let i = 0; i < hydratedUpdates.length; i += 25) {
+        const chunk = hydratedUpdates.slice(i, i + 25);
+        const results = await Promise.allSettled(
+          chunk.map(({ id, freeListenStartAt, freeListenEndAt, freeListenMp3_128Url, freeListenMp3Url }) => {
+            if (!freeListenEndAt) {
+              return setDoc(
+                doc(db, 'songs', id),
+                {
+                  freeListenStartAt: deleteField(),
+                  freeListenEndAt: deleteField(),
+                  freeListenMp3_128Url: deleteField(),
+                  freeListenMp3Url: deleteField(),
+                },
+                { merge: true }
+              );
+            }
+            return setDoc(
+              doc(db, 'songs', id),
+              sanitizeForFirestore({
+                freeListenStartAt,
+                freeListenEndAt,
+                freeListenMp3_128Url: freeListenMp3_128Url || '',
+                freeListenMp3Url: freeListenMp3Url || '',
+              }),
+              { merge: true }
+            );
+          })
+        );
+        if (results.some((r) => r.status === 'fulfilled')) {
+          firestoreSuccess = true;
+        }
+      }
+    } catch (err: any) {
+      fsError = err?.message || String(err);
+      console.warn('Firestore bulk free-listen update warning:', err);
     }
 
     const overallSuccess = rtdbSuccess || firestoreSuccess;

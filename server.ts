@@ -26,6 +26,10 @@ import {
   parseSongPermalinkPath,
   sanitizeAppCustomScheme,
 } from './src/utils/songPermalink.ts';
+import {
+  isSongInScheduledFreeListen,
+  normalizeTimestampMs,
+} from './src/utils/freeListenUtils.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -88,6 +92,10 @@ interface RawSong {
   isAlbumTrack?: boolean;
   albumId?: string;
   shareId?: string;
+  freeListenStartAt?: number | string | null;
+  freeListenEndAt?: number | string | null;
+  freeListenMp3_128Url?: string;
+  freeListenMp3Url?: string;
 }
 
 interface AppDeepLinkConfig {
@@ -1046,6 +1054,9 @@ function toCompactSong(
     price: song.price,
     isFree: song.isFree,
     isPaid: song.isPaid,
+    isScheduledFree: Boolean(song.isScheduledFree),
+    freeListenStartAt: song.freeListenStartAt ?? null,
+    freeListenEndAt: song.freeListenEndAt ?? null,
     pricingType: song.pricingType,
     isPurchased: song.isPurchased,
     requiresPurchase: song.requiresPurchase,
@@ -1169,13 +1180,29 @@ function sanitizeSongForUser(
       : 0;
   const isPaid = price > 0;
   const isUserBuyer = Boolean(userCtx?.purchasedSongIds.includes(id));
-  const hasFullAccess = !isPaid || Boolean(userCtx?.isAdmin) || isUserBuyer;
+  const freeListenStartAt = normalizeTimestampMs(raw?.freeListenStartAt) || null;
+  const freeListenEndAt = normalizeTimestampMs(raw?.freeListenEndAt) || null;
+  const isScheduledFree = isSongInScheduledFreeListen({
+    isAlbumTrack: raw?.isAlbumTrack,
+    freeListenStartAt,
+    freeListenEndAt,
+  });
+  const hasFullAccess = !isPaid || isScheduledFree || Boolean(userCtx?.isAdmin) || isUserBuyer;
 
   const demoUrl = normalizeAudioUrl(raw?.demoUrl) || null;
 
-  // Protected 128kbps & 320kbps MP3 ONLY exposed when free OR user owns / admin
-  const raw128Mp3 = masterRecord?.mp3_128Url || raw?.mp3_128Url || '';
-  const rawFullMp3 = masterRecord?.mp3Url || raw?.mp3Url || raw?.wavUrl || '';
+  // Protected 128kbps & 320kbps MP3 ONLY exposed when free, in active scheduled free-listen window, OR user owns / admin
+  const raw128Mp3 =
+    masterRecord?.mp3_128Url ||
+    raw?.mp3_128Url ||
+    (isScheduledFree ? raw?.freeListenMp3_128Url : '') ||
+    '';
+  const rawFullMp3 =
+    masterRecord?.mp3Url ||
+    raw?.mp3Url ||
+    raw?.wavUrl ||
+    (isScheduledFree ? raw?.freeListenMp3Url : '') ||
+    '';
   const mp3_128Url = hasFullAccess && raw128Mp3 ? normalizeAudioUrl(raw128Mp3) || null : null;
   const fullMp3 = hasFullAccess && rawFullMp3 ? normalizeAudioUrl(rawFullMp3) || null : null;
 
@@ -1205,6 +1232,9 @@ function sanitizeSongForUser(
     price,
     isFree: !isPaid,
     isPaid,
+    isScheduledFree,
+    freeListenStartAt,
+    freeListenEndAt,
     pricingType: (isPaid ? 'paid' : 'free') as 'paid' | 'free',
     isPurchased: !isPaid || isUserBuyer || Boolean(userCtx?.isAdmin),
     requiresPurchase: isPaid && !hasFullAccess,
@@ -1310,22 +1340,23 @@ async function fetchAuthorizedMastersMap(
     }
   }
 
-  // Only fetch protected masters for songs the user is legitimately allowed to access
+  // Only fetch protected masters for songs the user (or active free-listen guest) is allowed to access
   const authorizedIds = entries
     .filter(([key, val]) => {
       const id = val?.id || key;
+      if (isSongInScheduledFreeListen(val)) return true;
       const price = typeof val?.price === 'number' ? val.price : Number(val?.price) || 0;
       if (price <= 0) return Boolean(userCtx);
       return Boolean(userCtx && userCtx.purchasedSongIds.includes(id));
     })
     .map(([key, val]) => val?.id || key);
 
-  if (authorizedIds.length > 0 && userCtx) {
+  if (authorizedIds.length > 0) {
     const results = await Promise.all(
       authorizedIds.map(async (songId) => {
         const res = await fetchRtdbJson<SongMasterRecord>(
           `song_masters/${songId}`,
-          userCtx.idToken
+          userCtx?.idToken
         );
         return [songId, res.ok ? res.data : null] as const;
       })
@@ -4278,6 +4309,9 @@ export async function createServerApp(options?: CreateServerAppOptions) {
           price: found.price,
           isFree: found.isFree,
           isPaid: found.isPaid,
+          isScheduledFree: Boolean((found as any).isScheduledFree),
+          freeListenStartAt: (found as any).freeListenStartAt ?? null,
+          freeListenEndAt: (found as any).freeListenEndAt ?? null,
           pricingType: found.pricingType,
           isPurchased: found.isPurchased,
           requiresPurchase: found.requiresPurchase,
@@ -4304,7 +4338,9 @@ export async function createServerApp(options?: CreateServerAppOptions) {
         res.status(404).json({ success: false, error: 'Không tìm thấy bài hát.' });
         return;
       }
-      if (!found.hasFullAccess) {
+      const canDownloadPaidOrFree =
+        !found.isPaid || Boolean(found.isPurchased) || Boolean(req.userContext?.isAdmin);
+      if (!canDownloadPaidOrFree) {
         res.status(req.userContext ? 403 : 401).json({
           success: false,
           code: 'PURCHASE_REQUIRED',

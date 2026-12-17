@@ -8,12 +8,13 @@ import { calculateDailyCheckInReward, CheckInRewardBreakdown, getVietnamDatePart
 import { buildAutoArtistBio, extractCatalogArtists, formatArtistName, normalizeArtistKey, parseArtistNames, songHasArtist } from '../utils/artistUtils';
 import { buildAudioCandidateUrls, normalizeAudioFormat } from '../utils/audioUrlUtils';
 import { buildSongPermalinkPath, buildSongSlug, matchesSongPermalinkIdentifier, parseSongPermalinkPath } from '../utils/songPermalink';
+import { isSongInScheduledFreeListen, normalizeTimestampMs } from '../utils/freeListenUtils';
 
 export interface PlaybackNotice {
   id: number;
   title: string;
   message: string;
-  type: 'error' | 'offline';
+  type: 'error' | 'offline' | 'info';
 }
 
 // Danh sách Super Admin toàn quyền vĩnh viễn
@@ -138,6 +139,13 @@ interface MusicContextType {
   ) => Promise<{ success: boolean; updatedSongs: number; updatedAlbumTracks: number; error?: string }>;
   batchUpdateSongsPrice: (
     updates: Array<{ id: string; price: number }>
+  ) => Promise<{ success: boolean; updatedSongs: number; error?: string }>;
+  batchUpdateSongsFreeListen: (
+    updates: Array<{
+      id: string;
+      freeListenStartAt: number | null;
+      freeListenEndAt: number | null;
+    }>
   ) => Promise<{ success: boolean; updatedSongs: number; error?: string }>;
   removeSong: (songId: string) => Promise<{ success: boolean; error?: string }>;
   syncAllToFirebase: () => Promise<{ success: boolean; rtdb: boolean; firestore: boolean; error?: string; details: string }>;
@@ -1044,7 +1052,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const preloadedUrlRef = useRef<string | null>(null);
   const sleepTimerEndAtRef = useRef<number | null>(null);
 
-  const showPlaybackNotice = (title: string, message: string, type: 'error' | 'offline' = 'error') => {
+  const showPlaybackNotice = (title: string, message: string, type: 'error' | 'offline' | 'info' = 'error') => {
     if (playbackNoticeTimerRef.current !== null) {
       window.clearTimeout(playbackNoticeTimerRef.current);
       playbackNoticeTimerRef.current = null;
@@ -1684,9 +1692,22 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     syncArtistsFromCatalog(false).catch(() => {});
   }, [songs, exclusiveAlbums, artistBios, isAdmin]);
 
-  // Hydrate protected MP3 128kbps & 320kbps masters ONLY for authorized (purchased / free / admin) songs
+  // Periodic check so scheduled free-listen windows activate/expire cleanly in UI without page reload
+  const [scheduleTick, setScheduleTick] = useState(0);
+  const hasAnyScheduledSongs = songs.some(
+    (s) => Boolean(s.freeListenStartAt) || Boolean(s.freeListenEndAt)
+  );
+  useEffect(() => {
+    if (!hasAnyScheduledSongs) return;
+    const interval = window.setInterval(() => {
+      setScheduleTick((t) => (t + 1) % 100000);
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [hasAnyScheduledSongs]);
+
+  // Hydrate protected MP3 128kbps & 320kbps masters ONLY for authorized (purchased / free / scheduled free-listen / admin) songs
   const freeSongIdsKey = songs
-    .filter((s) => (s.price ?? 0) <= 0)
+    .filter((s) => (s.price ?? 0) <= 0 || isSongInScheduledFreeListen(s))
     .map((s) => s.id)
     .join(',');
 
@@ -1746,8 +1767,13 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ): string[] => {
     if (!song) return [];
     const isFree = (song.price ?? 0) <= 0;
+    const isScheduledFree = isSongInScheduledFreeListen(song);
     const isActuallyPurchased =
-      isFree || Boolean(purchased) || Boolean(song.isPurchased) || isSongPurchased(song.id);
+      isFree ||
+      isScheduledFree ||
+      Boolean(purchased) ||
+      Boolean(song.isPurchased) ||
+      isSongPurchased(song.id);
     const hasFullAccess = isActuallyPurchased || isAdminRef.current;
     const masterOverride = !song.isAlbumTrack ? songMastersRef.current[song.id] : undefined;
 
@@ -1872,7 +1898,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         audioEngine.resume().catch(() => {});
       }
     }
-  }, [isPlaying, currentSong?.id, preferredAudioFormat, songFormatMap, purchasedSongIds]);
+  }, [isPlaying, currentSong?.id, preferredAudioFormat, songFormatMap, purchasedSongIds, scheduleTick]);
 
   const preloadNextTrack = () => {
     const currentItem = currentSongRef.current;
@@ -1938,14 +1964,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         const purchased = isSongPurchased(currentSong.id);
         const isFreeCurrent = !currentSong.isAlbumTrack && (currentSong.price ?? 0) <= 0;
+        const isScheduledFreeCurrent = isSongInScheduledFreeListen(currentSong);
         const nextTime = audioEngineTime >= 0 ? audioEngineTime : 0;
 
         if (nextTime >= 3 && consecutiveAudioErrorsRef.current > 0) {
           consecutiveAudioErrorsRef.current = 0;
         }
 
-        // Demo 60s limitation - only applies to paid songs not yet purchased (never cut off free or album tracks)
-        if (!currentSong.isAlbumTrack && !isFreeCurrent && !purchased && nextTime >= 60) {
+        // Demo 60s limitation - only applies to paid songs not yet purchased and not in active scheduled free-listen window
+        if (!currentSong.isAlbumTrack && !isFreeCurrent && !isScheduledFreeCurrent && !purchased && nextTime >= 60) {
           audioEngine.pause();
           setIsPlaying(false);
           setSongToBuy(currentSong);
@@ -2061,6 +2088,30 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
     audioEngine.setOnAutoplayBlocked(() => {
       setIsPlaying(false);
+      if (typeof window === 'undefined') return;
+      const blockedSong = currentSongRef.current;
+      if (blockedSong) {
+        showPlaybackNotice(
+          `Sẵn sàng phát "${blockedSong.title}"`,
+          'Trình duyệt đang tạm chặn tự động phát âm thanh — chạm hoặc bấm bất kỳ đâu để phát ngay!',
+          'info'
+        );
+      }
+      const unlockOnFirstGesture = () => {
+        window.removeEventListener('pointerdown', unlockOnFirstGesture, true);
+        window.removeEventListener('keydown', unlockOnFirstGesture, true);
+        dismissPlaybackNotice();
+        if (currentSongRef.current) {
+          setIsPlaying(true);
+          audioEngine.resume().catch(() => {
+            if (currentSongRef.current) {
+              playSong(currentSongRef.current);
+            }
+          });
+        }
+      };
+      window.addEventListener('pointerdown', unlockOnFirstGesture, { capture: true, once: true });
+      window.addEventListener('keydown', unlockOnFirstGesture, { capture: true, once: true });
     });
     audioEngine.setOnError((errInfo) => {
       const songTitle = currentSongRef.current?.title || 'bài hát này';
@@ -2378,12 +2429,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const activePurchased = isSongPurchased(enrichedSong.id);
     const isFreeTrack = !enrichedSong.isAlbumTrack && (enrichedSong.price ?? 0) <= 0;
-    const hasFullAccess = isFreeTrack || activePurchased || isAdminRef.current;
+    const isScheduledFree = isSongInScheduledFreeListen(enrichedSong);
+    const hasFullAccess = isFreeTrack || isScheduledFree || activePurchased || isAdminRef.current;
     const chosenFormat = formatOverride ? normalizeAudioFormat(formatOverride) : (songFormatMap[enrichedSong.id] || preferredAudioFormat);
     const candidates = resolveAudioCandidates(enrichedSong, chosenFormat, activePurchased);
 
-    // If user is authorized for full master links (128 & 320) but they haven't hydrated yet, fetch on-demand right away
-    if (hasFullAccess && !enrichedSong.isAlbumTrack && !enrichedSong.mp3_128Url && !enrichedSong.mp3Url && currentUser?.uid) {
+    // If user (or guest in scheduled free-listen window) is authorized for full master links but they haven't hydrated yet, fetch on-demand right away
+    if (
+      hasFullAccess &&
+      !enrichedSong.isAlbumTrack &&
+      !enrichedSong.mp3_128Url &&
+      !enrichedSong.mp3Url &&
+      !(isScheduledFree && (enrichedSong.freeListenMp3_128Url || enrichedSong.freeListenMp3Url)) &&
+      (currentUser?.uid || isScheduledFree)
+    ) {
       MusicService.fetchSongMasterById(enrichedSong.id)
         .then((master) => {
           if (!master || (!master.mp3_128Url && !master.mp3Url)) return;
@@ -2452,7 +2511,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const seekTo = (seconds: number) => {
     if (!currentSong) return;
     const purchased = isSongPurchased(currentSong.id);
-    if (!currentSong.isAlbumTrack && !purchased && seconds >= 60) {
+    const isFreeTrack = !currentSong.isAlbumTrack && (currentSong.price ?? 0) <= 0;
+    const isScheduledFree = isSongInScheduledFreeListen(currentSong);
+    const hasFullListenAccess = isFreeTrack || isScheduledFree || purchased || isAdminRef.current;
+    if (!currentSong.isAlbumTrack && !hasFullListenAccess && seconds >= 60) {
       setCurrentTime(60);
       audioEngine.seek(60);
       audioEngine.pause();
@@ -3558,6 +3620,86 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
+  const batchUpdateSongsFreeListen = async (
+    updates: Array<{
+      id: string;
+      freeListenStartAt: number | null;
+      freeListenEndAt: number | null;
+    }>
+  ): Promise<{ success: boolean; updatedSongs: number; error?: string }> => {
+    const cleanUpdates = (updates || []).filter((u) => typeof u?.id === 'string' && u.id.trim());
+    if (cleanUpdates.length === 0) {
+      return { success: true, updatedSongs: 0 };
+    }
+
+    const scheduleMap = new Map<
+      string,
+      { freeListenStartAt: number | null; freeListenEndAt: number | null }
+    >();
+    cleanUpdates.forEach((u) => {
+      const startAt = normalizeTimestampMs(u.freeListenStartAt) || null;
+      const endAt = normalizeTimestampMs(u.freeListenEndAt) || null;
+      scheduleMap.set(u.id.trim(), {
+        freeListenStartAt: endAt ? startAt : null,
+        freeListenEndAt: endAt,
+      });
+    });
+
+    const servicePayloads = Array.from(scheduleMap.entries()).map(([id, sched]) => {
+      const songObj = songsRef.current.find((s) => s.id === id);
+      const cachedMaster = songMastersRef.current[id];
+      return {
+        id,
+        freeListenStartAt: sched.freeListenStartAt,
+        freeListenEndAt: sched.freeListenEndAt,
+        mp3_128Url: cachedMaster?.mp3_128Url || songObj?.mp3_128Url || '',
+        mp3Url: cachedMaster?.mp3Url || songObj?.mp3Url || songObj?.wavUrl || '',
+      };
+    });
+
+    const applySchedulePatch = <T extends Song>(item: T): T => {
+      if (!scheduleMap.has(item.id)) return item;
+      const sched = scheduleMap.get(item.id)!;
+      const cachedMaster = songMastersRef.current[item.id];
+      const active = isSongInScheduledFreeListen({
+        isAlbumTrack: item.isAlbumTrack,
+        freeListenStartAt: sched.freeListenStartAt,
+        freeListenEndAt: sched.freeListenEndAt,
+      });
+      return {
+        ...item,
+        freeListenStartAt: sched.freeListenStartAt,
+        freeListenEndAt: sched.freeListenEndAt,
+        isScheduledFree: active,
+        freeListenMp3_128Url: active
+          ? cachedMaster?.mp3_128Url || item.mp3_128Url || item.freeListenMp3_128Url || ''
+          : '',
+        freeListenMp3Url: active
+          ? cachedMaster?.mp3Url || item.mp3Url || item.freeListenMp3Url || ''
+          : '',
+      };
+    };
+
+    const nextSongs = songsRef.current.map((s) => applySchedulePatch(s));
+    songsRef.current = nextSongs;
+    setSongs(nextSongs);
+
+    setQueue((prev) => prev.map((q) => (q.isAlbumTrack ? q : applySchedulePatch(q))));
+    setCurrentSong((prev) => {
+      if (!prev || prev.isAlbumTrack) return prev;
+      return applySchedulePatch(prev);
+    });
+
+    const res = await MusicService.updateSongsFreeListenBatch(servicePayloads);
+    setScheduleTick((t) => (t + 1) % 100000);
+
+    return {
+      success: res.success,
+      updatedSongs: scheduleMap.size,
+      error: res.error,
+    };
+  };
+
   const removeSong = async (songId: string) => {
     const nextMasters = { ...songMastersRef.current };
     delete nextMasters[songId];
@@ -3839,6 +3981,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const hasSongsLoaded = (songs && songs.length > 0) || (exclusiveAlbums && exclusiveAlbums.length > 0);
         if (!hasSongsLoaded) return;
 
+        const isMobileClient =
+          viewMode === 'mobile' ||
+          (viewMode === 'auto' && typeof window !== 'undefined' && window.innerWidth < 768);
+
         // Search in standard songs (matches song.id, shareId, or deterministic shareCode)
         const standardSong =
           (songs || []).find((s) => matchesSongPermalinkIdentifier(s, decodedParam)) ||
@@ -3847,7 +3993,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             : undefined);
         if (standardSong) {
           hasProcessedDeepLinkRef.current = true;
+          setSelectedArtistName(null);
+          setSelectedPlaylist(null);
+          setSelectedAlbum(null);
+          setActiveDesktopTab('discover');
+          setActiveMobileTab('discover');
           setOpenedViaPermalinkSong(standardSong);
+          if (isMobileClient) {
+            setIsMobileFullPlayerOpen(true);
+          }
           playSong(standardSong);
           return;
         }
@@ -3860,7 +4014,22 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             : undefined);
         if (searchableSong) {
           hasProcessedDeepLinkRef.current = true;
+          setSelectedArtistName(null);
+          setSelectedPlaylist(null);
+          if (searchableSong.isAlbumTrack && searchableSong.albumId) {
+            const matchedAlb = (exclusiveAlbums || []).find((a) => a.id === searchableSong.albumId);
+            if (matchedAlb) setSelectedAlbum(matchedAlb);
+            setActiveDesktopTab('albums');
+            setActiveMobileTab('albums');
+          } else {
+            setSelectedAlbum(null);
+            setActiveDesktopTab('discover');
+            setActiveMobileTab('discover');
+          }
           setOpenedViaPermalinkSong(searchableSong);
+          if (isMobileClient) {
+            setIsMobileFullPlayerOpen(true);
+          }
           playSong(searchableSong);
           return;
         }
@@ -3874,7 +4043,11 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               : undefined);
           if (track) {
             hasProcessedDeepLinkRef.current = true;
+            setSelectedArtistName(null);
+            setSelectedPlaylist(null);
             setSelectedAlbum(alb);
+            setActiveDesktopTab('albums');
+            setActiveMobileTab('albums');
             setOpenedViaPermalinkSong({
               ...track,
               albumId: alb.id,
@@ -3885,6 +4058,9 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               lyrics: track.lyrics || [],
               isAlbumTrack: true,
             });
+            if (isMobileClient) {
+              setIsMobileFullPlayerOpen(true);
+            }
             playAlbumTrack(track, alb);
             return;
           }
@@ -4596,6 +4772,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addNewSong,
         editSong,
         batchUpdateSongsPrice,
+        batchUpdateSongsFreeListen,
         removeSong,
         syncAllToFirebase,
         seedDefaultSongs,

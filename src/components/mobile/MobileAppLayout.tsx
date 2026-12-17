@@ -32,6 +32,7 @@ import { useInfinitePagination } from '../../hooks/useInfinitePagination';
 import { InfiniteListFooter } from '../common/InfiniteListFooter';
 import { LazyModalSlot } from '../common/LazyModalSlot';
 import { ScrollToTopButton } from '../common/ScrollToTopButton';
+import { isSongInScheduledFreeListen } from '../../utils/freeListenUtils';
 
 const MobileProfileView = lazy(() =>
   import('./MobileProfileView').then((m) => ({ default: m.MobileProfileView }))
@@ -524,6 +525,10 @@ export const MobileAppLayout: React.FC = () => {
                             ) : isPurchased ? (
                               <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-extrabold text-emerald-300">
                                 Đã mua
+                              </span>
+                            ) : isSongInScheduledFreeListen(song) ? (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-[9px] font-extrabold text-cyan-300">
+                                Nghe Free
                               </span>
                             ) : null
                           )}
